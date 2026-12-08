@@ -38,7 +38,10 @@ def test_robotwin_action_at_t_is_qpos_at_t_plus_1(tmp_path):
 
 
 def _libero_dataset(
-    root: Path, episodes=(("open the drawer", 2), ("put the bowl on the plate", 3)), per_file: int | None = None
+    root: Path,
+    episodes=(("open the drawer", 2), ("put the bowl on the plate", 3)),
+    per_file: int | None = None,
+    img_bytes=lambda cam, e, t: f"{cam}{e}.{t}".encode(),
 ) -> None:
     """LeRobot v3 layout as downloaded from HuggingFaceVLA/libero.
 
@@ -47,7 +50,7 @@ def _libero_dataset(
     and the "index" column restarts at 0 in every file.
     """
     starts = np.cumsum([0] + [n for _, n in episodes])
-    img = lambda cam, e, t: {"bytes": f"{cam}{e}.{t}".encode(), "path": None}  # noqa: E731
+    img = lambda cam, e, t: {"bytes": img_bytes(cam, e, t), "path": None}  # noqa: E731
     (root / "data/chunk-000").mkdir(parents=True)
     per_file = per_file or len(episodes)
     for f, first in enumerate(range(0, len(episodes), per_file)):

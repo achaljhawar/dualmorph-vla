@@ -14,7 +14,6 @@ from dualmorph.data.episodes import list_episodes, read_episode
 from dualmorph.data.images import decode_frame
 from dualmorph.data.loaders import TrainingSet
 from dualmorph.data.splits import split_episodes
-from tests._todo import pending, todo
 from tests.test_episodes import _robotwin_episode
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,9 +67,33 @@ def test_robotwin_decode_matches_sim_render_in_rgb():
     assert mae < RENDER_PARITY_MAE["aloha"]["head"] < mae_swapped
 
 
-@todo("Phase 1", "feature cache parity")
-def test_feature_cache_matches_live():
-    pending("cached SigLIP features == live encoding on 20 random frames within tolerance")
+@pytest.mark.slow
+@pytest.mark.timeout(900)
+@pytest.mark.parametrize("embodiment", ["franka", "aloha"])
+def test_feature_cache_matches_live(embodiment):
+    """20 random cached frames == live encoding of the same frames (tools/build_feature_cache.py)."""
+    import torch
+
+    from dualmorph.data.features import FeatureCache
+    from dualmorph.models.vision import FrozenVision, feature_key
+
+    data = {"franka": ROOT / "data/libero_hfvla", "aloha": ROOT / "data/robotwin/extracted"}[embodiment]
+    cache_root = ROOT / "data/features"
+    if not (cache_root / embodiment / "manifest.json").exists() or not torch.cuda.is_available():
+        pytest.skip("needs the built feature cache and a GPU")
+    cache = FeatureCache(cache_root, embodiment, key=feature_key())
+    eps = [(t, e) for t, es in list_episodes(embodiment, data).items() for e in es]
+    rng = np.random.default_rng(0)
+    enc = FrozenVision("cuda")
+
+    for j in rng.choice(len(eps), 20, replace=False):
+        task, e = eps[j]
+        ep = read_episode(embodiment, data, task, e)
+        t = int(rng.integers(len(ep.actions)))
+        cams = ep.frames.keys()
+        live = enc.encode(np.stack([decode_frame(ep.frames[c][t], embodiment) for c in cams])).float().cpu()
+        cos = torch.nn.functional.cosine_similarity(cache.get(task, e, t).float(), live, dim=-1)
+        assert cos.min() > 0.999, (task, e, t, float(cos.min()))
 
 
 @pytest.mark.slow
