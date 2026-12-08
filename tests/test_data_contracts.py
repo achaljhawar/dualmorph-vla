@@ -32,9 +32,7 @@ def test_every_shipped_config_validates(path):
     TrainConfig.from_yaml(path)
 
 
-@todo("Phase 1", "batch schema")
-def test_batch_schema():
-    pending("dict keyed by embodiment; dense native dims; view_mask[b,3], time_mask[b,H_max]")
+# Batch schema (native dims, time/view masks, instruction, train-only stats): tests/test_batch.py.
 
 
 # Stratified 32 + 32 sampler and data-order pairing: tests/test_sampler.py.
@@ -102,3 +100,21 @@ def test_robotwin_conversion_replay(tmp_path):
 
     assert [r["task"] + "/" + r["episode"] for r in results] == list(picks)
     assert all(r["success"] for r in results), [r for r in results if not r["success"]]
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(600)
+def test_every_libero_episode_reads_back_complete():
+    """Day 1: the download's meta file indices are stale, so the reader scans files; check it finds every frame."""
+    import pyarrow.parquet as pq
+
+    root = ROOT / "data/libero_hfvla"
+    if not root.is_dir():
+        pytest.skip("needs the LIBERO dataset")
+    meta = pq.read_table(root / "meta/episodes", columns=["episode_index", "length"]).to_pylist()
+    lengths = {str(m["episode_index"]): m["length"] for m in meta}
+
+    listed = list_episodes("franka", root)
+    got = {e: len(read_episode("franka", root, task, e).actions) for task, eps in listed.items() for e in eps}
+
+    assert len(listed) == 40 and got == lengths  # 40 tasks, 1,693 episodes (01a §3)

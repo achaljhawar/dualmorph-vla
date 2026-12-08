@@ -7,6 +7,7 @@ Training code reaches episodes only through dualmorph.data.loaders, which applie
 
 from __future__ import annotations
 
+import functools
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,11 +44,26 @@ def _read_robotwin(root: Path, task: str, episode_id: str) -> Episode:
     return Episode("aloha", task, episode_id, tuple(seen), qpos[:-1], qpos[1:], frames)
 
 
+@functools.cache
+def _libero_files(root: Path) -> dict[int, Path]:
+    """episode_index -> the data file holding it, found by scanning the files themselves.
+
+    Day 1: the HuggingFaceVLA/libero download was re-sharded after meta was written. meta's
+    data/file_index points to 69 files (there are 377) and "index" restarts in every file, so neither
+    locates an episode. Each episode does sit in exactly one file.
+    """
+    where = {}
+    for f in sorted((root / "data").glob("chunk-*/file-*.parquet")):
+        for e in set(pq.read_table(f, columns=["episode_index"]).column(0).to_pylist()):
+            where[e] = f
+    return where
+
+
 def _read_libero(root: Path, task: str, episode_id: str) -> Episode:
     k = int(episode_id)
-    meta = pq.read_table(root / "meta" / "episodes").to_pylist()
+    meta = pq.read_table(root / "meta" / "episodes", columns=["episode_index", "tasks"]).to_pylist()
     row = next(m for m in meta if m["episode_index"] == k)
-    path = root / "data" / f"chunk-{row['data/chunk_index']:03d}" / f"file-{row['data/file_index']:03d}.parquet"
+    path = _libero_files(root)[k]
     t = pq.read_table(path, filters=[("episode_index", "=", k)])
     t = t.take(pc.sort_indices(t, [("frame_index", "ascending")]))  # type: ignore[arg-type]
     cams = EMBODIMENTS["franka"].camera_keys

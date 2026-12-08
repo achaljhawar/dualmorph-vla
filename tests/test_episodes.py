@@ -37,36 +37,47 @@ def test_robotwin_action_at_t_is_qpos_at_t_plus_1(tmp_path):
     assert ep.state.dtype == ep.actions.dtype == np.float32
 
 
-def _libero_dataset(root: Path) -> None:
-    """LeRobot v3 layout, two episodes sharing one data file (as in HuggingFaceVLA/libero)."""
-    rows = [(0, 0), (0, 1), (1, 0), (1, 1), (1, 2)]  # (episode_index, frame_index)
+def _libero_dataset(
+    root: Path, episodes=(("open the drawer", 2), ("put the bowl on the plate", 3)), per_file: int | None = None
+) -> None:
+    """LeRobot v3 layout as downloaded from HuggingFaceVLA/libero.
+
+    episodes: (task, length) per episode index. per_file: episodes per data file (default: all in one).
+    Like the real download, the data was re-sharded after meta was written: meta's file_index stays 0,
+    and the "index" column restarts at 0 in every file.
+    """
+    starts = np.cumsum([0] + [n for _, n in episodes])
     img = lambda cam, e, t: {"bytes": f"{cam}{e}.{t}".encode(), "path": None}  # noqa: E731
     (root / "data/chunk-000").mkdir(parents=True)
-    pq.write_table(
-        pa.table(
-            {
-                "observation.images.image": [img("a", e, t) for e, t in rows],
-                "observation.images.image2": [img("w", e, t) for e, t in rows],
-                "observation.state": [[10.0 * e + t] * 8 for e, t in rows],
-                "action": [[100.0 * e + t] * 7 for e, t in rows],
-                "frame_index": [t for _, t in rows],
-                "episode_index": [e for e, _ in rows],
-                "index": list(range(len(rows))),
-            }
-        ),
-        root / "data/chunk-000/file-000.parquet",
-    )
+    per_file = per_file or len(episodes)
+    for f, first in enumerate(range(0, len(episodes), per_file)):
+        rows = [(e, t) for e in range(first, min(first + per_file, len(episodes))) for t in range(episodes[e][1])]
+        pq.write_table(
+            pa.table(
+                {
+                    "observation.images.image": [img("a", e, t) for e, t in rows],
+                    "observation.images.image2": [img("w", e, t) for e, t in rows],
+                    "observation.state": [[10.0 * e + t] * 8 for e, t in rows],
+                    "action": [[100.0 * e + t] * 7 for e, t in rows],
+                    "frame_index": [t for _, t in rows],
+                    "episode_index": [e for e, _ in rows],
+                    "index": list(range(len(rows))),
+                }
+            ),
+            root / f"data/chunk-000/file-{f:03d}.parquet",
+        )
     (root / "meta/episodes/chunk-000").mkdir(parents=True)
+    n_ep = len(episodes)
     pq.write_table(
         pa.table(
             {
-                "episode_index": [0, 1],
-                "data/chunk_index": [0, 0],
-                "data/file_index": [0, 0],
-                "dataset_from_index": [0, 2],
-                "dataset_to_index": [2, 5],
-                "tasks": [["open the drawer"], ["put the bowl on the plate"]],
-                "length": [2, 3],
+                "episode_index": list(range(n_ep)),
+                "data/chunk_index": [0] * n_ep,
+                "data/file_index": [0] * n_ep,
+                "dataset_from_index": starts[:-1].tolist(),
+                "dataset_to_index": starts[1:].tolist(),
+                "tasks": [[task] for task, _ in episodes],
+                "length": [n for _, n in episodes],
             }
         ),
         root / "meta/episodes/chunk-000/file-000.parquet",
@@ -99,3 +110,12 @@ def test_libero_groups_episodes_by_task(tmp_path):
     _libero_dataset(tmp_path)
 
     assert list_episodes("franka", tmp_path) == {"open the drawer": ("0",), "put the bowl on the plate": ("1",)}
+
+
+def test_libero_finds_episodes_in_resharded_files_despite_stale_meta(tmp_path):
+    # Day-1 finding: the download's meta points to 69 data files, there are 377; file_index is stale.
+    _libero_dataset(tmp_path, per_file=1)  # episode 1 lives in file-001, meta says file-000
+
+    ep = read_episode("franka", tmp_path, "put the bowl on the plate", "1")
+
+    np.testing.assert_array_equal(ep.state[:, 0], [10.0, 11.0, 12.0])
