@@ -1,0 +1,224 @@
+{
+ "task": "move_can_pot",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Grab the brown top sauce can, shift it, and place it close to the rounded silver pot with handles"
+  },
+  {
+   "seed": 100001,
+   "instruction": "Grab the white sauce can brown top with the right arm and set it near the kitchenpot with plastic knob on lid"
+  },
+  {
+   "seed": 100002,
+   "instruction": "Grab the cylindrical sauce can with the left arm and position it beside the silver kitchenpot with black grips"
+  },
+  {
+   "seed": 100003,
+   "instruction": "With the right arm, grab the yellow brown sauce can and move to the medium kitchenpot with smooth surface"
+  },
+  {
+   "seed": 100005,
+   "instruction": "Grab the yellow and brown sauce can, shift it, and place it close to the kitchenpot with red indicator light"
+  },
+  {
+   "seed": 100006,
+   "instruction": "Use the left arm to take the smooth sauce can to the medium-sized pot with plastic grips"
+  },
+  {
+   "seed": 100007,
+   "instruction": "Pick up the brown sauce can with the left arm and set by the gray kitchenpot"
+  },
+  {
+   "seed": 100008,
+   "instruction": "Grab the cylindrical sauce can and move it close to the black cooking pot with silver handles"
+  },
+  {
+   "seed": 100009,
+   "instruction": "Move the cylindrical sauce can to be next to the silver pot with black grips"
+  },
+  {
+   "seed": 100010,
+   "instruction": "Take the white sauce can brown top to the round teal cooking pot with matte texture using the left arm"
+  },
+  {
+   "seed": 100011,
+   "instruction": "Take the cylindrical container for sauce to the silver kitchenpot with black grips using the left arm"
+  },
+  {
+   "seed": 100012,
+   "instruction": "Bring the metal can with plastic lid over and set it near the metal kitchenpot"
+  },
+  {
+   "seed": 100013,
+   "instruction": "Lift the sauce can with sealed top and move it near the dark gray pot with side handles"
+  },
+  {
+   "seed": 100014,
+   "instruction": "Pick the hand-held sauce container and position it next to the cooking kitchenpot with sturdy handles"
+  },
+  {
+   "seed": 100015,
+   "instruction": "Bring the cylindrical sauce can over and set it near the medium silver pot for cooking"
+  },
+  {
+   "seed": 100016,
+   "instruction": "Lift the small metal sauce container and set it next to the medium teal-colored pot with flat lid"
+  },
+  {
+   "seed": 100017,
+   "instruction": "Lift the printed label sauce can, place it by the kitchenpot used for cooking meals"
+  },
+  {
+   "seed": 100018,
+   "instruction": "Move the smooth sauce can beside the pot with round lid after lifting it"
+  },
+  {
+   "seed": 100019,
+   "instruction": "Move the smooth metal sauce can white beside the silver pot with matching lid after lifting it"
+  },
+  {
+   "seed": 100020,
+   "instruction": "Pick up the brown top white sauce can and put it beside the smooth kitchenpot with black button"
+  },
+  {
+   "seed": 100021,
+   "instruction": "Place the brown top sauce can beside the medium-sized teal blue cooking pot after picking it up"
+  },
+  {
+   "seed": 100022,
+   "instruction": "Using the right arm, lift the printed label sauce can and place it by the kitchenpot for boiling food"
+  },
+  {
+   "seed": 100023,
+   "instruction": "Grab the smooth metal sauce can white, move it, and place by the cooking pot with snug-fitting lid"
+  },
+  {
+   "seed": 100024,
+   "instruction": "Set the compact sauce can with plastic lid near the medium silver pot for cooking after picking it up"
+  },
+  {
+   "seed": 100025,
+   "instruction": "With the right arm, grab the metal body sauce can and move to the medium-sized smooth gray cooking pot"
+  },
+  {
+   "seed": 100026,
+   "instruction": "Take the red can with gold patterns with the left arm, bring it, and set next to the black kitchenpot"
+  },
+  {
+   "seed": 100027,
+   "instruction": "Lift the yellow brown sauce can, place it by the medium-sized pot with plastic grips"
+  },
+  {
+   "seed": 100028,
+   "instruction": "Lift the cylindrical sauce can, place it by the kitchenpot with black base"
+  },
+  {
+   "seed": 100029,
+   "instruction": "Use the left arm to lift the hand-sized sauce can and place it near the medium kitchenpot made of metal"
+  },
+  {
+   "seed": 100030,
+   "instruction": "Grab the rounded-edge sauce can and move it close to the black kitchenpot with silver handle bars"
+  },
+  {
+   "seed": 100031,
+   "instruction": "Lift the sturdy sauce can with glossy finish and set it next to the medium gray pot with handles"
+  },
+  {
+   "seed": 100032,
+   "instruction": "Pick the small cylindrical sauce can up with the right arm then place near the kitchenpot for boiling food"
+  },
+  {
+   "seed": 100033,
+   "instruction": "Lift the metal sauce can using the left arm and drop it beside the round kitchenpot with two side grips"
+  },
+  {
+   "seed": 100034,
+   "instruction": "Set the printed label sauce can near the cylindrical kitchenpot with flat edges after picking it up"
+  },
+  {
+   "seed": 100035,
+   "instruction": "Use the right arm to move the sauce can beside the gray kitchenpot"
+  },
+  {
+   "seed": 100036,
+   "instruction": "Set the sauce can with flat top right next to the gray kitchenpot"
+  },
+  {
+   "seed": 100037,
+   "instruction": "Pick the cylindrical sauce can up with the left arm then place near the medium-sized pot with plastic grips"
+  },
+  {
+   "seed": 100038,
+   "instruction": "Lift the brown sauce can and set it beside the gray cylindrical pot"
+  },
+  {
+   "seed": 100039,
+   "instruction": "Grab the red sauce can, move it, and place by the dark gray stove kitchenpot"
+  },
+  {
+   "seed": 100040,
+   "instruction": "Grab the yellow and brown sauce can with the left arm and set it near the kitchenpot with plastic knob on lid"
+  },
+  {
+   "seed": 100041,
+   "instruction": "Lift the cylindrical can brown round top and place it next to the gray pot with blue circular lid"
+  },
+  {
+   "seed": 100043,
+   "instruction": "Pick the cylindrical sauce can and position it next to the gray pot for boiling food"
+  },
+  {
+   "seed": 100044,
+   "instruction": "Use the left arm to move the small cylindrical sauce can beside the black kitchenpot with flat lid"
+  },
+  {
+   "seed": 100046,
+   "instruction": "Pick up the medium sauce can using the left arm, transfer it beside the round blue-lid kitchenpot for stovetop"
+  },
+  {
+   "seed": 100048,
+   "instruction": "Pick up the brown-lid sauce can with the left arm and set by the rounded pot with curved handles"
+  },
+  {
+   "seed": 100049,
+   "instruction": "Use the right arm to pick the red cylindrical sauce can, position it near the kitchenpot with black rectangular panel"
+  },
+  {
+   "seed": 100050,
+   "instruction": "Take the sturdy sauce can with glossy finish with the left arm, place it near the medium-sized pot with plastic grips"
+  },
+  {
+   "seed": 100051,
+   "instruction": "Use the right arm to grab the cylindrical can brown round top and move it next to the kitchenpot with black base"
+  },
+  {
+   "seed": 100052,
+   "instruction": "Use the right arm to lift the cylindrical sauce can and place it next to the kitchenpot with flat lid and knob"
+  },
+  {
+   "seed": 100053,
+   "instruction": "Grab the yellow brown sauce can with the left arm and position it beside the medium silver pot for cooking"
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100004,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100042,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100045,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100047,
+   "reason": "expert_failed"
+  }
+ ]
+}

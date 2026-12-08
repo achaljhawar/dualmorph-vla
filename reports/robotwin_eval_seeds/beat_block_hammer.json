@@ -1,0 +1,284 @@
+{
+ "task": "beat_block_hammer",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Hold the black and yellow hammer grip and pound the block."
+  },
+  {
+   "seed": 100002,
+   "instruction": "Use the black and yellow hammer grip to hammer the block."
+  },
+  {
+   "seed": 100003,
+   "instruction": "Take the plastic handle metal hammer and beat the block"
+  },
+  {
+   "seed": 100004,
+   "instruction": "Grab the silver hammer and use it to hit"
+  },
+  {
+   "seed": 100007,
+   "instruction": "Take the silver curved hammer head and hammer the block"
+  },
+  {
+   "seed": 100008,
+   "instruction": "Take the nail-driving hammer and beat the block"
+  },
+  {
+   "seed": 100009,
+   "instruction": "Pick the grippy handle hammer and smash the block"
+  },
+  {
+   "seed": 100010,
+   "instruction": "Pick up the yellow and black hammer grip and use it on the block"
+  },
+  {
+   "seed": 100011,
+   "instruction": "Pick up the silver hammer and use it on the block"
+  },
+  {
+   "seed": 100012,
+   "instruction": "Take the nail-driving hammer and strike the block"
+  },
+  {
+   "seed": 100013,
+   "instruction": "Make the right arm grab the yellow and black hammer grip and strike the block."
+  },
+  {
+   "seed": 100014,
+   "instruction": "Use the nail-driving hammer to beat after grabbing with the right arm"
+  },
+  {
+   "seed": 100015,
+   "instruction": "Take the yellow and black hammer grip and strike the block"
+  },
+  {
+   "seed": 100020,
+   "instruction": "Hold the silver curved hammer head then hit the block"
+  },
+  {
+   "seed": 100021,
+   "instruction": "Take the hammer with claw-shaped end using the left arm, hit the block."
+  },
+  {
+   "seed": 100022,
+   "instruction": "Grab the hammer for nails with the left arm and beat the block."
+  },
+  {
+   "seed": 100023,
+   "instruction": "Grab the medium-sized metal hammer with the right arm and hit the block"
+  },
+  {
+   "seed": 100026,
+   "instruction": "Utilize the left arm to hold the medium-sized metal hammer and strike."
+  },
+  {
+   "seed": 100027,
+   "instruction": "Use the left arm to take the hammer with two-tone handle and strike"
+  },
+  {
+   "seed": 100028,
+   "instruction": "Use the left arm to take the silver curved hammer head and strike"
+  },
+  {
+   "seed": 100029,
+   "instruction": "Lift the medium-sized metal hammer and hit the block."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Take the grippy handle hammer and beat the block"
+  },
+  {
+   "seed": 100032,
+   "instruction": "Lift the grippy handle hammer using the right arm to hit the block."
+  },
+  {
+   "seed": 100034,
+   "instruction": "Pick up the silver curved hammer head using the left arm, hammer the block."
+  },
+  {
+   "seed": 100035,
+   "instruction": "Grab the hammer for nails using the right arm, then beat the block"
+  },
+  {
+   "seed": 100036,
+   "instruction": "With the right arm, grab the hammer for nails and hammer the block"
+  },
+  {
+   "seed": 100037,
+   "instruction": "Lift the medium-sized metal hammer using the right arm to hit the block."
+  },
+  {
+   "seed": 100038,
+   "instruction": "Grab the silver hammer using the left arm and strike the block"
+  },
+  {
+   "seed": 100039,
+   "instruction": "Grab the yellow and black hammer grip with the left arm and hit the block"
+  },
+  {
+   "seed": 100040,
+   "instruction": "Lift the black and yellow hammer grip, then beat the block."
+  },
+  {
+   "seed": 100042,
+   "instruction": "Employ the left arm to grab the plastic handle metal hammer and hit."
+  },
+  {
+   "seed": 100044,
+   "instruction": "Grab the hammer with claw-shaped end using the right arm, then beat the block"
+  },
+  {
+   "seed": 100046,
+   "instruction": "Grab the grippy handle hammer using the left arm and hit the block"
+  },
+  {
+   "seed": 100047,
+   "instruction": "Grab the grippy handle hammer with the right arm and strike block"
+  },
+  {
+   "seed": 100048,
+   "instruction": "Take the handheld medium claw hammer and hammer the block"
+  },
+  {
+   "seed": 100049,
+   "instruction": "Pick the plastic handle metal hammer from the table and strike"
+  },
+  {
+   "seed": 100051,
+   "instruction": "Pick the silver curved hammer head and strike the block."
+  },
+  {
+   "seed": 100052,
+   "instruction": "Grab the plastic handle metal hammer with the right arm and hit block"
+  },
+  {
+   "seed": 100053,
+   "instruction": "Use the silver curved hammer head to hammer the block."
+  },
+  {
+   "seed": 100054,
+   "instruction": "Grab the handheld medium claw hammer with the right arm and beat the block."
+  },
+  {
+   "seed": 100056,
+   "instruction": "Use the left arm to grab the nail-driving hammer and beat block"
+  },
+  {
+   "seed": 100057,
+   "instruction": "Use the left arm to grab the silver hammer and beat block"
+  },
+  {
+   "seed": 100059,
+   "instruction": "Use the hammer with two-tone handle to beat after grabbing with the right arm"
+  },
+  {
+   "seed": 100060,
+   "instruction": "Lift the handheld medium claw hammer with the right arm then strike block"
+  },
+  {
+   "seed": 100061,
+   "instruction": "Beat the block after grabbing the hammer for nails"
+  },
+  {
+   "seed": 100063,
+   "instruction": "Grab the hammer for nails to beat the block."
+  },
+  {
+   "seed": 100064,
+   "instruction": "Grab the plastic handle metal hammer using the right arm, then beat the block"
+  },
+  {
+   "seed": 100066,
+   "instruction": "Grab the yellow and black hammer grip with the right arm and beat the block."
+  },
+  {
+   "seed": 100067,
+   "instruction": "Grab the hammer for nails using the right arm and hit the block"
+  },
+  {
+   "seed": 100068,
+   "instruction": "Use the right arm to grab the medium-sized metal hammer and beat"
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100001,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100005,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100006,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100016,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100017,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100018,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100019,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100024,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100025,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100031,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100033,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100041,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100043,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100045,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100050,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100055,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100058,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100062,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100065,
+   "reason": "expert_failed"
+  }
+ ]
+}

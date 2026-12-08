@@ -1,0 +1,240 @@
+{
+ "task": "click_alarmclock",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Use the left arm to click the center button on the alarm-clock with digital display"
+  },
+  {
+   "seed": 100002,
+   "instruction": "Use the left arm to tap the alarm-clock with digital display's central button."
+  },
+  {
+   "seed": 100003,
+   "instruction": "Press the center top button of the alarm-clock with rounded edges"
+  },
+  {
+   "seed": 100004,
+   "instruction": "Press the top button in the black alarm-clock's center."
+  },
+  {
+   "seed": 100007,
+   "instruction": "Tap the black matte alarm-clock's top button with the left arm"
+  },
+  {
+   "seed": 100008,
+   "instruction": "Use the left arm to press the central button on the clock with white dial."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Activate the palm-sized alarm-clock by clicking its top button"
+  },
+  {
+   "seed": 100010,
+   "instruction": "Activate the alarm-clock with buttons on side by pressing its top"
+  },
+  {
+   "seed": 100011,
+   "instruction": "Activate the dark blue clock by pressing its top"
+  },
+  {
+   "seed": 100012,
+   "instruction": "Hit the center of the compact alarm-clock's top button"
+  },
+  {
+   "seed": 100013,
+   "instruction": "the right arm activates the alarm-clock with buttons on side by clicking the top button"
+  },
+  {
+   "seed": 100014,
+   "instruction": "Click the button centered on the compact alarm-clock's top."
+  },
+  {
+   "seed": 100015,
+   "instruction": "Hit the center of the alarm-clock with buttons on side's top button"
+  },
+  {
+   "seed": 100016,
+   "instruction": "Use the left arm to press the alarm-clock with rounded edges's top center button."
+  },
+  {
+   "seed": 100018,
+   "instruction": "Click the button centered on the lightweight plastic alarm-clock."
+  },
+  {
+   "seed": 100019,
+   "instruction": "Click the button centered on the rounded square-shaped alarm clock."
+  },
+  {
+   "seed": 100020,
+   "instruction": "Touch the small plastic alarm clock's center top button with the left arm"
+  },
+  {
+   "seed": 100021,
+   "instruction": "Touch the smooth black alarm-clock's button on the top side."
+  },
+  {
+   "seed": 100022,
+   "instruction": "the left arm presses the center top button on the small alarm-clock"
+  },
+  {
+   "seed": 100023,
+   "instruction": "Push the top button on the rectangular alarm-clock"
+  },
+  {
+   "seed": 100024,
+   "instruction": "Tap the button at the small alarm-clock's top center."
+  },
+  {
+   "seed": 100025,
+   "instruction": "Press the center top button of the palm-sized alarm-clock"
+  },
+  {
+   "seed": 100026,
+   "instruction": "Click the top center button of the white-faced alarm clock"
+  },
+  {
+   "seed": 100027,
+   "instruction": "Use the left arm to click the top center button on the digital screen alarm-clock."
+  },
+  {
+   "seed": 100028,
+   "instruction": "Use the left arm to click the top center button on the small plastic alarm clock."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Direct the left arm to click the button found on the rectangular alarm-clock."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Use the right arm to press the central button on the clock with black hands."
+  },
+  {
+   "seed": 100031,
+   "instruction": "Use the left arm to press the palm-sized alarm-clock's top center button."
+  },
+  {
+   "seed": 100032,
+   "instruction": "Locate and press the top button on the palm-sized alarm-clock"
+  },
+  {
+   "seed": 100034,
+   "instruction": "Tap the button at the black matte alarm-clock's top center."
+  },
+  {
+   "seed": 100036,
+   "instruction": "Use the right arm to activate the small alarm-clock's button"
+  },
+  {
+   "seed": 100037,
+   "instruction": "Locate and press the top button on the rectangular alarm-clock"
+  },
+  {
+   "seed": 100038,
+   "instruction": "Push the center area of the black alarm-clock's top"
+  },
+  {
+   "seed": 100039,
+   "instruction": "Push the top button on the small clock with rounded edges"
+  },
+  {
+   "seed": 100040,
+   "instruction": "Click the rounded square-shaped alarm clock's top center button using the right arm."
+  },
+  {
+   "seed": 100041,
+   "instruction": "Use the left arm to press the rectangular alarm-clock button"
+  },
+  {
+   "seed": 100042,
+   "instruction": "Press the center top button on the blue clock with green stripe with the left arm"
+  },
+  {
+   "seed": 100044,
+   "instruction": "Use the right arm to click the top of the palm-sized dark blue clock"
+  },
+  {
+   "seed": 100045,
+   "instruction": "Click the button centered on the clock with black hands."
+  },
+  {
+   "seed": 100046,
+   "instruction": "Push the button on the clock with black hands's top center."
+  },
+  {
+   "seed": 100047,
+   "instruction": "Press the top middle button of the clock with black hands"
+  },
+  {
+   "seed": 100048,
+   "instruction": "Tap the lightweight plastic alarm-clock's top button with the right arm"
+  },
+  {
+   "seed": 100049,
+   "instruction": "Click the center button on the blue clock with green stripe's top side."
+  },
+  {
+   "seed": 100051,
+   "instruction": "the left arm clicks the center top button on the small plastic alarm clock"
+  },
+  {
+   "seed": 100052,
+   "instruction": "Press the blue clock with green stripe's top button using the right arm"
+  },
+  {
+   "seed": 100053,
+   "instruction": "Use the right arm to tap the small plastic alarm clock's central button."
+  },
+  {
+   "seed": 100054,
+   "instruction": "the right arm presses the center top button on the alarm clock with green stripe"
+  },
+  {
+   "seed": 100055,
+   "instruction": "Activate the palm-sized dark blue clock by pressing the top button"
+  },
+  {
+   "seed": 100056,
+   "instruction": "Use the left arm to tap the clock with white dial's top button center"
+  },
+  {
+   "seed": 100057,
+   "instruction": "Use the left arm to tap the dark blue clock's top button center"
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100001,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100005,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100006,
+   "reason": "expert_error:TypeError"
+  },
+  {
+   "seed": 100017,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100033,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100035,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100043,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100050,
+   "reason": "expert_failed"
+  }
+ ]
+}

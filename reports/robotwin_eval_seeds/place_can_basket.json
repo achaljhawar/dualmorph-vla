@@ -1,0 +1,268 @@
+{
+ "task": "place_can_basket",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100004,
+   "instruction": "Pick the red green beverage can with the right arm, set it in the handheld basket, and lift the handheld basket using another arm."
+  },
+  {
+   "seed": 100005,
+   "instruction": "Take the smooth white can with accents in the left arm, place it into the yellow basket for carrying stuff, another arm lifts the yellow basket for carrying stuff."
+  },
+  {
+   "seed": 100006,
+   "instruction": "Use the right arm to place the red beverage can with curved top in the woven basket; the other arm lifts the woven basket."
+  },
+  {
+   "seed": 100007,
+   "instruction": "Lift the white can, place it in the yellow basket, pick up the yellow basket afterward."
+  },
+  {
+   "seed": 100008,
+   "instruction": "Grab the gold-decorated aluminum can, put it in the handheld basket, then raise the handheld basket."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Pick the cylindrical metal can, set it in the handheld basket, and lift the handheld basket upward."
+  },
+  {
+   "seed": 100010,
+   "instruction": "Grab the rounded red Coca-Cola soda container, set it into the bright yellow basket, then raise the bright yellow basket."
+  },
+  {
+   "seed": 100011,
+   "instruction": "Grab the red can with gold illustrations, set it into the oval-shaped basket with woven body, then raise the oval-shaped basket with woven body."
+  },
+  {
+   "seed": 100012,
+   "instruction": "Grab the rounded metallic can, place it in the rectangular yellow basket, and lift the rectangular yellow basket upwards."
+  },
+  {
+   "seed": 100013,
+   "instruction": "Pick up the red shiny can with green label, place it in the basket made of woven wood, and then lift the basket made of woven wood."
+  },
+  {
+   "seed": 100014,
+   "instruction": "Grab the bright red drink container can, drop it into the plastic basket, and raise the plastic basket."
+  },
+  {
+   "seed": 100016,
+   "instruction": "Grab the red drink can with white lid, place it in the basket for carrying things, and then lift the basket for carrying things."
+  },
+  {
+   "seed": 100017,
+   "instruction": "Lift the metallic can with rounded edges, place it inside the basket with perforated sides, and elevate the basket with perforated sides."
+  },
+  {
+   "seed": 100018,
+   "instruction": "Take the can with red green label and put it in the yellow basket, then lift the yellow basket."
+  },
+  {
+   "seed": 100019,
+   "instruction": "Take the smooth red soda can and put it in the medium yellow basket with slots, then lift the medium yellow basket with slots."
+  },
+  {
+   "seed": 100020,
+   "instruction": "Take the red drink can with white lid, place it into the handheld basket, then lift the handheld basket."
+  },
+  {
+   "seed": 100021,
+   "instruction": "Use the right arm to put the green red metallic soda can in the bright yellow basket; the other arm lifts the bright yellow basket."
+  },
+  {
+   "seed": 100022,
+   "instruction": "Take the can with red green label, set it into the basket with perforated sides, and raise the basket with perforated sides."
+  },
+  {
+   "seed": 100024,
+   "instruction": "Grab the can with red-orange text, drop it into the rectangular basket with smooth surface, then use another arm for the rectangular basket with smooth surface."
+  },
+  {
+   "seed": 100025,
+   "instruction": "Use the right arm to put the red beverage can with curved top in the plastic basket; another arm lifts the plastic basket."
+  },
+  {
+   "seed": 100026,
+   "instruction": "Grab and drop the red can in the yellow basket for carrying stuff, lift the yellow basket for carrying stuff."
+  },
+  {
+   "seed": 100027,
+   "instruction": "Lift the smooth cylindrical can with lime pattern, place it inside the basket with black handle, and elevate the basket with black handle."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Place the metallic drink can with pull-tab inside the plastic basket, then lift the plastic basket."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Grab the beverage can with red green graphics, put it in the rectangular yellow basket, then raise the rectangular yellow basket."
+  },
+  {
+   "seed": 100032,
+   "instruction": "Pick the smooth light brown can with the left arm, drop it in the basket with perforated sides, lift the basket with perforated sides with another arm."
+  },
+  {
+   "seed": 100033,
+   "instruction": "Use one arm for the cylindrical white glossy can, then the other arm lifts the woven basket."
+  },
+  {
+   "seed": 100034,
+   "instruction": "Grab the red soda can with green accents, drop it into the basket made of woven wood, then use another arm for the basket made of woven wood."
+  },
+  {
+   "seed": 100035,
+   "instruction": "Grab the red can with the right arm, put it into the yellow basket, and lift the yellow basket with the other arm."
+  },
+  {
+   "seed": 100036,
+   "instruction": "Pick up the smooth red can, put it into the rectangular yellow basket, and lift the rectangular yellow basket."
+  },
+  {
+   "seed": 100037,
+   "instruction": "Pick the cylindrical can with flat surfaces with the left arm, drop it in the handheld basket, lift the handheld basket with another arm."
+  },
+  {
+   "seed": 100038,
+   "instruction": "Grab the smooth red soda can, place it in the yellow basket, and raise the yellow basket using the other arm."
+  },
+  {
+   "seed": 100039,
+   "instruction": "Pick the gold patterned beverage can with one arm, place it in the yellow basket, and lift the yellow basket using another arm."
+  },
+  {
+   "seed": 100042,
+   "instruction": "Use one arm for the metallic drink can with pull-tab, then the other arm lifts the yellow basket for carrying stuff."
+  },
+  {
+   "seed": 100043,
+   "instruction": "Grab the small aluminum red drink can, drop it into the handheld basket, and raise the handheld basket."
+  },
+  {
+   "seed": 100044,
+   "instruction": "Grab the hand-sized metallic can with the left arm, put it into the basket with perforated sides, and lift the basket with perforated sides with the other arm."
+  },
+  {
+   "seed": 100045,
+   "instruction": "Take the white can and put it in the rectangular basket with smooth surface, then lift the rectangular basket with smooth surface."
+  },
+  {
+   "seed": 100046,
+   "instruction": "Use the right arm to drop the smooth cylindrical can with lime pattern in the handheld basket; the other arm lifts the handheld basket."
+  },
+  {
+   "seed": 100047,
+   "instruction": "Use the left arm to set the red can with white lettering in the handheld basket; another arm lifts the handheld basket."
+  },
+  {
+   "seed": 100048,
+   "instruction": "Lift the small cylindrical drink container, place it in the yellow basket, pick up the yellow basket afterward."
+  },
+  {
+   "seed": 100049,
+   "instruction": "Use the left arm to lower the metal can with white decorative designs into the basket with perforated sides; the other arm lifts the basket with perforated sides."
+  },
+  {
+   "seed": 100051,
+   "instruction": "Place the small aluminum red drink can in the rectangular basket with smooth surface and then lift the rectangular basket with smooth surface."
+  },
+  {
+   "seed": 100052,
+   "instruction": "Pick the metallic red beverage can using the right arm, drop it in the handheld basket, and lift the handheld basket with the other arm."
+  },
+  {
+   "seed": 100053,
+   "instruction": "Drop the metal can with red base into the basket with loop handle using the left arm, then lift the basket with loop handle with another arm."
+  },
+  {
+   "seed": 100055,
+   "instruction": "Pick the cylindrical metal can, set it in the basket made of woven wood, then lift the basket made of woven wood."
+  },
+  {
+   "seed": 100058,
+   "instruction": "Use the left arm to lower the can with gold top lid into the brown basket with woven ridges; the other arm lifts the brown basket with woven ridges."
+  },
+  {
+   "seed": 100060,
+   "instruction": "Use the right arm to grab the Coca-Cola soda can, put it into the plastic basket, and lift the plastic basket with another arm."
+  },
+  {
+   "seed": 100061,
+   "instruction": "Pick up the metallic can with rounded edges, put it in the carrying basket with black plastic handle, and lift the carrying basket with black plastic handle."
+  },
+  {
+   "seed": 100062,
+   "instruction": "Grab the Coca-Cola can, drop it into the basket with black handle, then use another arm for the basket with black handle."
+  },
+  {
+   "seed": 100063,
+   "instruction": "Use the right arm to put the metal can with white decorative designs in the carrying basket with black plastic handle; the other arm raises the carrying basket with black plastic handle."
+  },
+  {
+   "seed": 100064,
+   "instruction": "Grab the Coca-Cola can with the left arm, put it into the basket with perforated sides, and lift the basket with perforated sides with the other arm."
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100000,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100001,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100002,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100003,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100015,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100023,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100028,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100031,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100040,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100041,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100050,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100054,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100056,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100057,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100059,
+   "reason": "expert_failed"
+  }
+ ]
+}

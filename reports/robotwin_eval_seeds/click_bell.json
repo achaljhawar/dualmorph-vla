@@ -1,0 +1,207 @@
+{
+ "task": "click_bell",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Click the compact bell with round base's top center using the right arm."
+  },
+  {
+   "seed": 100001,
+   "instruction": "Push the metal bell with plastic parts's <top center> on the table"
+  },
+  {
+   "seed": 100002,
+   "instruction": "Activate the blue bell by pressing its top center."
+  },
+  {
+   "seed": 100003,
+   "instruction": "Use the right arm to press the white bell with black bottom's top section."
+  },
+  {
+   "seed": 100004,
+   "instruction": "Press down the top of the bell with protruding knob using the left arm."
+  },
+  {
+   "seed": 100005,
+   "instruction": "Direct the right arm to click the top of the compact bell with round base."
+  },
+  {
+   "seed": 100006,
+   "instruction": "Press the specified top area of the bell with protruding knob."
+  },
+  {
+   "seed": 100007,
+   "instruction": "Click the top center of the bell with brown base on table."
+  },
+  {
+   "seed": 100008,
+   "instruction": "Click using the left arm on the plastic and metal bell's center."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Tap the brown-bottomed bell's top center with the right arm."
+  },
+  {
+   "seed": 100010,
+   "instruction": "Press the white bell's top center on the table."
+  },
+  {
+   "seed": 100011,
+   "instruction": "Guide the right arm to click the white bell's top center."
+  },
+  {
+   "seed": 100012,
+   "instruction": "Press the center of the white bell with black bottom using the right arm."
+  },
+  {
+   "seed": 100013,
+   "instruction": "Tap the top center of the bell shaped like half-circle dome."
+  },
+  {
+   "seed": 100014,
+   "instruction": "Press the small blue and brown bell's top center on the table."
+  },
+  {
+   "seed": 100015,
+   "instruction": "Tap the top center of the blue bell."
+  },
+  {
+   "seed": 100016,
+   "instruction": "Press down the smooth blue bell's top center gently."
+  },
+  {
+   "seed": 100017,
+   "instruction": "Press down the top of the white and black colored bell using the right arm."
+  },
+  {
+   "seed": 100018,
+   "instruction": "Push the center of the bell with protruding knob using the left arm."
+  },
+  {
+   "seed": 100019,
+   "instruction": "Make the left arm interact with the simple hand bell with black stand's top center."
+  },
+  {
+   "seed": 100020,
+   "instruction": "Command the left arm to press the simple hand bell with black stand's top."
+  },
+  {
+   "seed": 100021,
+   "instruction": "Direct the left arm to touch the smooth blue bell's top."
+  },
+  {
+   "seed": 100022,
+   "instruction": "Direct the right arm to click the top of the bell with black flat base."
+  },
+  {
+   "seed": 100023,
+   "instruction": "Use the right arm to press the blue bell's top section."
+  },
+  {
+   "seed": 100024,
+   "instruction": "Pinpoint the plastic and metal bell and click its top center."
+  },
+  {
+   "seed": 100025,
+   "instruction": "Locate the white and black colored bell and click its top center."
+  },
+  {
+   "seed": 100026,
+   "instruction": "Press the specified top area of the brown-bottomed bell."
+  },
+  {
+   "seed": 100027,
+   "instruction": "Press the top center of the small blue and brown bell on table."
+  },
+  {
+   "seed": 100028,
+   "instruction": "Pinpoint the bell with black flat base and click its top center."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Press down the compact tabletop bell's top center gently."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Press the center of the bell with protruding knob using the right arm."
+  },
+  {
+   "seed": 100031,
+   "instruction": "Guide the left arm to click the flat-topped bell's top center."
+  },
+  {
+   "seed": 100032,
+   "instruction": "Direct the right arm to touch the simple hand bell with black stand's top."
+  },
+  {
+   "seed": 100033,
+   "instruction": "Have the left arm click at the small desk bell for tapping's top center."
+  },
+  {
+   "seed": 100034,
+   "instruction": "Press down the compact tabletop bell's top center gently."
+  },
+  {
+   "seed": 100035,
+   "instruction": "Press the center of the round bell using the right arm."
+  },
+  {
+   "seed": 100036,
+   "instruction": "Click the bell with brown base's top center using the left arm."
+  },
+  {
+   "seed": 100037,
+   "instruction": "Press the bell with brown base's top center on the table."
+  },
+  {
+   "seed": 100038,
+   "instruction": "Click using the left arm on the bell with metallic top and plastic base's center."
+  },
+  {
+   "seed": 100039,
+   "instruction": "Press down the blue dome-shaped bell's top center gently."
+  },
+  {
+   "seed": 100040,
+   "instruction": "Press the top center of the bell with circular body on table."
+  },
+  {
+   "seed": 100041,
+   "instruction": "Click using the left arm on the bell with metallic top and plastic base's center."
+  },
+  {
+   "seed": 100042,
+   "instruction": "Activate the white dome bell by pressing its top center."
+  },
+  {
+   "seed": 100043,
+   "instruction": "Guide the left arm to click the compact bell with round base's top center."
+  },
+  {
+   "seed": 100044,
+   "instruction": "Locate the white bell with black bottom and click its top center."
+  },
+  {
+   "seed": 100045,
+   "instruction": "Click the simple hand bell with black stand at its top center on table."
+  },
+  {
+   "seed": 100046,
+   "instruction": "Press the specified top area of the bell with brown base."
+  },
+  {
+   "seed": 100047,
+   "instruction": "Direct the right arm to click the top of the smooth blue bell."
+  },
+  {
+   "seed": 100048,
+   "instruction": "Make the right arm interact with the plastic and metal bell's top center."
+  },
+  {
+   "seed": 100049,
+   "instruction": "Click the bell with circular body at its top center on table."
+  }
+ ],
+ "skipped": []
+}

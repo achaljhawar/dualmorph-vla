@@ -1,0 +1,207 @@
+{
+ "task": "move_playingcard_away",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Grab the rectangular box for card storage and move it further outward."
+  },
+  {
+   "seed": 100001,
+   "instruction": "Pick up the playing cards box with gold text and move it away."
+  },
+  {
+   "seed": 100002,
+   "instruction": "Slide the blue and white playingcards packaging off the table outward."
+  },
+  {
+   "seed": 100003,
+   "instruction": "Shift the palm-sized box for playing cards outward by grabbing it with the right arm."
+  },
+  {
+   "seed": 100004,
+   "instruction": "Lift the box of playingcards with the left arm and move it outward."
+  },
+  {
+   "seed": 100005,
+   "instruction": "Grab the red and yellow playingcards case and move it further outward."
+  },
+  {
+   "seed": 100006,
+   "instruction": "Use the right arm to grab the rectangular playingcards case and move it away."
+  },
+  {
+   "seed": 100007,
+   "instruction": "Pick up the cardboard playing cards box and move it farther outward."
+  },
+  {
+   "seed": 100008,
+   "instruction": "Take the box holding playing cards and place it beyond the table."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Pick up the smooth playingcards pack and place it further away."
+  },
+  {
+   "seed": 100010,
+   "instruction": "Take the black box with rectangular shape and move it away from the table."
+  },
+  {
+   "seed": 100011,
+   "instruction": "Take the red playingcards box and move it away from the table."
+  },
+  {
+   "seed": 100012,
+   "instruction": "Lift the box holding playing cards from the table and move it outward."
+  },
+  {
+   "seed": 100013,
+   "instruction": "Using the right arm, lift the black box with rectangular shape and move it outward."
+  },
+  {
+   "seed": 100014,
+   "instruction": "Grab the smooth playingcards holder and set it beyond the table."
+  },
+  {
+   "seed": 100015,
+   "instruction": "Lift the black box with rectangular shape from the table and move it outward."
+  },
+  {
+   "seed": 100016,
+   "instruction": "Lift the playingcards pack with blue top and slide it off the table."
+  },
+  {
+   "seed": 100017,
+   "instruction": "Pick the playingcards storage box from the table and shift it outward."
+  },
+  {
+   "seed": 100018,
+   "instruction": "Take the playing cards box with gold text and place it further outward."
+  },
+  {
+   "seed": 100019,
+   "instruction": "Take the playingcards box with white accents and place it further outward."
+  },
+  {
+   "seed": 100020,
+   "instruction": "Lift the rectangular playingcards case using the left arm and transfer it outward."
+  },
+  {
+   "seed": 100021,
+   "instruction": "Move the smooth black cards container outward from the table."
+  },
+  {
+   "seed": 100022,
+   "instruction": "Use the left arm to grab the black playing cards box and move it aside."
+  },
+  {
+   "seed": 100023,
+   "instruction": "Use the right arm to pick the small black box with cards and shift it outward."
+  },
+  {
+   "seed": 100024,
+   "instruction": "Place the black playing cards box away from the table outward."
+  },
+  {
+   "seed": 100025,
+   "instruction": "Shift the small playingcards container outward by grabbing it with the left arm."
+  },
+  {
+   "seed": 100026,
+   "instruction": "Pick up the playingcards storage box with the left arm and place it outward."
+  },
+  {
+   "seed": 100027,
+   "instruction": "Pick the compact box for playing cards from the table and shift it outward."
+  },
+  {
+   "seed": 100028,
+   "instruction": "Pick the rectangular playingcards case from the table and shift it outward."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Move the card box with golden designs off the table outward."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Take the smooth playingcards pack and place it beyond the table."
+  },
+  {
+   "seed": 100031,
+   "instruction": "Lift the small playingcards container and slide it off the table."
+  },
+  {
+   "seed": 100032,
+   "instruction": "Pick up the smooth playingcards pack using the left arm and shift it outward."
+  },
+  {
+   "seed": 100033,
+   "instruction": "With the right arm, pick up the glossy rectangular playingcards box and slide it outward."
+  },
+  {
+   "seed": 100034,
+   "instruction": "Place the blue carton for playingcards away from the table outward."
+  },
+  {
+   "seed": 100035,
+   "instruction": "Grab the blue playingcards box and take it away from the table."
+  },
+  {
+   "seed": 100036,
+   "instruction": "Lift the black playing cards box and place it farther away with the right arm."
+  },
+  {
+   "seed": 100037,
+   "instruction": "Pick up the small black box with cards using the right arm and shift it outward."
+  },
+  {
+   "seed": 100038,
+   "instruction": "Pick the box of playingcards and move it outward from the table."
+  },
+  {
+   "seed": 100039,
+   "instruction": "Use the left arm to pick the black box with rectangular shape and shift it outward."
+  },
+  {
+   "seed": 100040,
+   "instruction": "Pick up the playingcards box with white accents and move it away."
+  },
+  {
+   "seed": 100041,
+   "instruction": "Move the card box with golden designs farther from the table using the left arm."
+  },
+  {
+   "seed": 100042,
+   "instruction": "With the left arm, pick up the red and yellow playingcards case and slide it outward."
+  },
+  {
+   "seed": 100043,
+   "instruction": "Grab the playingcards box with white accents and set it beyond the table."
+  },
+  {
+   "seed": 100044,
+   "instruction": "Grab the compact red playingcards pack and take it away from the table."
+  },
+  {
+   "seed": 100045,
+   "instruction": "Take the smooth playingcards pack and place it further outward."
+  },
+  {
+   "seed": 100046,
+   "instruction": "Grab the smooth playingcards pack with the left arm and move it outward."
+  },
+  {
+   "seed": 100047,
+   "instruction": "Grab the smooth playingcards pack from the table and shift it outward."
+  },
+  {
+   "seed": 100048,
+   "instruction": "Pick up the rectangular blue playingcards case and move it farther outward."
+  },
+  {
+   "seed": 100049,
+   "instruction": "Grab the red and yellow playingcards case using the left arm and push it outward."
+  }
+ ],
+ "skipped": []
+}

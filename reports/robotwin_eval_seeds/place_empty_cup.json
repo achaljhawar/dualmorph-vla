@@ -1,0 +1,256 @@
+{
+ "task": "place_empty_cup",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Use an arm to drop the smooth blue drinking cup on the flat round wooden coaster"
+  },
+  {
+   "seed": 100001,
+   "instruction": "Lift the medium-sized plastic blue cup and place it over the flat round wooden coaster"
+  },
+  {
+   "seed": 100002,
+   "instruction": "Grab the smooth blue cup for liquids and lower it onto the grainy texture coaster"
+  },
+  {
+   "seed": 100004,
+   "instruction": "Make sure the light blue plastic cup ends up on the grainy texture coaster."
+  },
+  {
+   "seed": 100005,
+   "instruction": "Use an arm to drop the medium blue cylindrical cup on the flat surface gray wooden coaster"
+  },
+  {
+   "seed": 100007,
+   "instruction": "Move the rounded base blue cup to the round coaster using the arm."
+  },
+  {
+   "seed": 100008,
+   "instruction": "Lift the cup with light blue color up and drop it on the grainy texture coaster."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Use the arm to position the light blue plastic cup on the grainy texture coaster."
+  },
+  {
+   "seed": 100010,
+   "instruction": "Drop the cup with smooth plastic surface on top of the flat round wooden coaster."
+  },
+  {
+   "seed": 100011,
+   "instruction": "Drop the smooth blue cup for liquids on top of the light gray streaked wooden coaster."
+  },
+  {
+   "seed": 100012,
+   "instruction": "Lift the light blue plastic cup and place it onto the coaster made of smooth wood."
+  },
+  {
+   "seed": 100013,
+   "instruction": "Drop the medium blue cylindrical cup firmly on the smooth round palm-sized coaster using arm"
+  },
+  {
+   "seed": 100014,
+   "instruction": "Slide the medium blue cylindrical cup gently onto the wooden coaster via the arm."
+  },
+  {
+   "seed": 100015,
+   "instruction": "Lift the cup for holding liquids and place it onto the grainy texture coaster."
+  },
+  {
+   "seed": 100016,
+   "instruction": "Use an arm to drop the cup with light blue color on the light gray round grainy coaster."
+  },
+  {
+   "seed": 100017,
+   "instruction": "Position the medium-sized plastic blue cup squarely on top of the smooth round palm-sized coaster."
+  },
+  {
+   "seed": 100018,
+   "instruction": "Use an arm to place the plastic cup for drinks on the round coaster"
+  },
+  {
+   "seed": 100019,
+   "instruction": "Use an arm to place the plastic cup for drinks on the small coaster with grain texture"
+  },
+  {
+   "seed": 100020,
+   "instruction": "Grab the cup with light blue color and place it on the grainy texture coaster."
+  },
+  {
+   "seed": 100021,
+   "instruction": "Move the blue rounded-bottom cup onto the flat round wooden coaster with the arm"
+  },
+  {
+   "seed": 100023,
+   "instruction": "Stick the medium blue cylindrical cup onto the small coaster with grain texture using the arm."
+  },
+  {
+   "seed": 100024,
+   "instruction": "Relocate the cup for holding liquids precisely onto the round coaster with light streaks with arm"
+  },
+  {
+   "seed": 100025,
+   "instruction": "Use the arm to slide the cup with smooth plastic surface onto the wooden coaster."
+  },
+  {
+   "seed": 100026,
+   "instruction": "Stick the rounded base blue cup onto the flat surface gray wooden coaster using the arm"
+  },
+  {
+   "seed": 100028,
+   "instruction": "Position the cup for holding liquids squarely on top of the coaster with circular shape."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Carefully place the cylindrical light blue cup onto the wooden coaster without arm"
+  },
+  {
+   "seed": 100030,
+   "instruction": "Lift the smooth blue cup for liquids up and drop it on the coaster made of smooth wood."
+  },
+  {
+   "seed": 100032,
+   "instruction": "Place the plastic cup for drinks on top of the smooth round palm-sized coaster"
+  },
+  {
+   "seed": 100033,
+   "instruction": "Set the smooth blue drinking cup down on the wooden coaster"
+  },
+  {
+   "seed": 100034,
+   "instruction": "Relocate the smooth blue cup for liquids precisely onto the smooth round palm-sized coaster with arm"
+  },
+  {
+   "seed": 100035,
+   "instruction": "Grab the rounded base blue cup, then place it onto the round coaster."
+  },
+  {
+   "seed": 100036,
+   "instruction": "Slide the rounded base blue cup onto the coaster made of smooth wood with the arm."
+  },
+  {
+   "seed": 100037,
+   "instruction": "Place the cup with smooth plastic surface on top of the grainy texture coaster"
+  },
+  {
+   "seed": 100038,
+   "instruction": "Grab the plastic cup for drinks and set it onto the round coaster."
+  },
+  {
+   "seed": 100040,
+   "instruction": "Lift the medium-sized plastic blue cup and place it over the flat surface gray wooden coaster"
+  },
+  {
+   "seed": 100041,
+   "instruction": "Pick the cylindrical light blue cup up and drop it on the round coaster with light streaks."
+  },
+  {
+   "seed": 100042,
+   "instruction": "Set the cylindrical light blue cup down on the flat surface gray wooden coaster"
+  },
+  {
+   "seed": 100044,
+   "instruction": "Grab the cup for holding liquids, then place it onto the smooth round palm-sized coaster."
+  },
+  {
+   "seed": 100046,
+   "instruction": "Lift the cup with smooth plastic surface and stick it onto the grainy texture coaster."
+  },
+  {
+   "seed": 100047,
+   "instruction": "Using the arm, drop the blue rounded-bottom cup onto the grainy texture coaster."
+  },
+  {
+   "seed": 100049,
+   "instruction": "Set the cup with smooth plastic surface onto the smooth round palm-sized coaster using the arm."
+  },
+  {
+   "seed": 100050,
+   "instruction": "Move the cup with smooth plastic surface using the arm onto the light gray streaked wooden coaster."
+  },
+  {
+   "seed": 100051,
+   "instruction": "Move the cup for holding liquids to the round coaster with light streaks"
+  },
+  {
+   "seed": 100054,
+   "instruction": "Use arm to place the smooth blue cup for liquids on the round coaster"
+  },
+  {
+   "seed": 100056,
+   "instruction": "Direct the light blue plastic cup to the round coaster and let it rest."
+  },
+  {
+   "seed": 100057,
+   "instruction": "Direct the plastic cup for drinks to the small coaster with grain texture and let it rest."
+  },
+  {
+   "seed": 100058,
+   "instruction": "Set the plastic cup for drinks onto the small coaster with grain texture using the arm."
+  },
+  {
+   "seed": 100059,
+   "instruction": "Slide the plastic cup for drinks gently onto the flat round wooden coaster via the arm."
+  },
+  {
+   "seed": 100060,
+   "instruction": "Stick the light blue plastic cup onto the wooden coaster carefully."
+  },
+  {
+   "seed": 100061,
+   "instruction": "Move the medium-sized plastic blue cup to the light gray streaked wooden coaster and set it down."
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100003,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100006,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100022,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100027,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100031,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100039,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100043,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100045,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100048,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100052,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100053,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100055,
+   "reason": "expert_failed"
+  }
+ ]
+}

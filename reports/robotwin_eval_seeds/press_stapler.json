@@ -1,0 +1,228 @@
+{
+ "task": "press_stapler",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Push the plastic stapler with metallic interior down completely"
+  },
+  {
+   "seed": 100002,
+   "instruction": "Push the stapler the office stapler with plastic and metal parts with the left arm."
+  },
+  {
+   "seed": 100003,
+   "instruction": "Press down on the blue stapler with curved design until it functions."
+  },
+  {
+   "seed": 100004,
+   "instruction": "Press down on the stapler the red stapler firmly."
+  },
+  {
+   "seed": 100005,
+   "instruction": "Push the manual stapler with black base down completely"
+  },
+  {
+   "seed": 100006,
+   "instruction": "Firmly press the stapler with silver staple tray using an arm."
+  },
+  {
+   "seed": 100007,
+   "instruction": "Press on the stapler with blue plastic handle to activate it."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Press the curved blue and silver stapler to staple the sheets together."
+  },
+  {
+   "seed": 100010,
+   "instruction": "Firmly push the plastic stapler with silver mechanism using the right arm to operate it."
+  },
+  {
+   "seed": 100011,
+   "instruction": "Firmly push the red stapler using the right arm to operate it."
+  },
+  {
+   "seed": 100012,
+   "instruction": "Press the bright blue smooth stapler downward using your arm the right arm."
+  },
+  {
+   "seed": 100013,
+   "instruction": "Press the plastic blue stapler with metal parts firmly to staple"
+  },
+  {
+   "seed": 100014,
+   "instruction": "Push down hard on the bright blue smooth stapler with the right arm."
+  },
+  {
+   "seed": 100015,
+   "instruction": "Press the plastic blue stapler with metal parts downward using your arm the right arm."
+  },
+  {
+   "seed": 100016,
+   "instruction": "Push down on the stapler the manual stapler with black base."
+  },
+  {
+   "seed": 100017,
+   "instruction": "Operate the plastic and metal stapler by pressing it with the right arm."
+  },
+  {
+   "seed": 100018,
+   "instruction": "Use one arm to press the blue stapler with silver staple tray."
+  },
+  {
+   "seed": 100019,
+   "instruction": "Use one arm to press the stapler with white metallic components."
+  },
+  {
+   "seed": 100020,
+   "instruction": "Push down on the stapler with silver staple tray to staple papers."
+  },
+  {
+   "seed": 100021,
+   "instruction": "Press the stapler with black top section to complete the task."
+  },
+  {
+   "seed": 100023,
+   "instruction": "Use your the right arm to press the stapler the blue stapler with white accents."
+  },
+  {
+   "seed": 100024,
+   "instruction": "Apply pressure to the simple stapler with the left arm."
+  },
+  {
+   "seed": 100025,
+   "instruction": "Press down on the curved blue and silver stapler until it functions."
+  },
+  {
+   "seed": 100026,
+   "instruction": "Lower the black smooth-textured stapler using an arm"
+  },
+  {
+   "seed": 100027,
+   "instruction": "Operate the small lightweight blue stapler by pressing it with the left arm."
+  },
+  {
+   "seed": 100028,
+   "instruction": "Operate the lightweight red stapler by pressing it with the left arm."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Firmly push down on the desk stapler with red body."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Engage the black stapler with curved top by using the right arm to press it."
+  },
+  {
+   "seed": 100031,
+   "instruction": "Push down on the stapler the curved blue and silver stapler."
+  },
+  {
+   "seed": 100033,
+   "instruction": "Apply pressure to the red plastic stapler with smooth top firmly"
+  },
+  {
+   "seed": 100034,
+   "instruction": "Apply pressure to the stapler for stapling paper with the left arm."
+  },
+  {
+   "seed": 100035,
+   "instruction": "Apply pressure on the compact stapler until it works."
+  },
+  {
+   "seed": 100036,
+   "instruction": "Push the stapler the manual blue stapler to activate it."
+  },
+  {
+   "seed": 100037,
+   "instruction": "Push down on the handheld red stapler to staple"
+  },
+  {
+   "seed": 100038,
+   "instruction": "Press the stapler the red stapler using an arm the left arm."
+  },
+  {
+   "seed": 100039,
+   "instruction": "Use your the left arm to press the stapler the white body stapler with accents."
+  },
+  {
+   "seed": 100041,
+   "instruction": "Push down on the stapler the desk stapler with red body."
+  },
+  {
+   "seed": 100042,
+   "instruction": "Apply pressure to the plastic stapler with metal top firmly"
+  },
+  {
+   "seed": 100043,
+   "instruction": "Push down hard on the stapler with rectangular silver mechanism with the left arm."
+  },
+  {
+   "seed": 100044,
+   "instruction": "Apply pressure on the black stapler for joining pages until it works."
+  },
+  {
+   "seed": 100045,
+   "instruction": "Use one arm to press the curved red stapler."
+  },
+  {
+   "seed": 100046,
+   "instruction": "Apply pressure to the smooth plastic stapler with the left arm."
+  },
+  {
+   "seed": 100047,
+   "instruction": "Use one arm the right arm to press the black stapler with curved top."
+  },
+  {
+   "seed": 100048,
+   "instruction": "Press on the compact stapler with smooth surface to activate it."
+  },
+  {
+   "seed": 100049,
+   "instruction": "Simply press the stapler the plastic stapler with metal top downward."
+  },
+  {
+   "seed": 100050,
+   "instruction": "Lower the left arm onto the stapler the red stapler with black base."
+  },
+  {
+   "seed": 100051,
+   "instruction": "Push the stapler with orange button using one arm"
+  },
+  {
+   "seed": 100052,
+   "instruction": "Firmly press down on the stapler with silver inner plates to staple."
+  },
+  {
+   "seed": 100053,
+   "instruction": "Push the stapler the stapler with silver staple tray with the right arm."
+  },
+  {
+   "seed": 100054,
+   "instruction": "Push the top of the black stapler with shiny interior down"
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100001,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100008,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100022,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100032,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100040,
+   "reason": "expert_failed"
+  }
+ ]
+}

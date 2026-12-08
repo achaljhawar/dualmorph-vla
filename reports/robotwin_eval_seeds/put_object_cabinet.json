@@ -1,0 +1,340 @@
+{
+ "task": "put_object_cabinet",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100001,
+   "instruction": "Open the cabinet with gray sides's drawer and move the brown phone with gray details into it."
+  },
+  {
+   "seed": 100002,
+   "instruction": "Open the cabinet with metal reinforcements's drawer and transfer the playingcards storage box into it."
+  },
+  {
+   "seed": 100003,
+   "instruction": "Pull the cabinet with angled sides's drawer open and transfer the modern design stapler into it."
+  },
+  {
+   "seed": 100006,
+   "instruction": "Slide open the drawer of the light wood top cabinet and set the golden crusted bread slice into it."
+  },
+  {
+   "seed": 100008,
+   "instruction": "Unlock the drawer of the wooden cabinet and drop the dark ergonomic mouse for computer navigation into it."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Slide the rectangular slanted cabinet's drawer open and move the playingcards box with white symbols inside."
+  },
+  {
+   "seed": 100012,
+   "instruction": "Open the cabinet with metal reinforcements's drawer and move the rubikscube with rotating faces into it."
+  },
+  {
+   "seed": 100014,
+   "instruction": "Pull open the cabinet with angled sides's drawer and place the stapler for fastening papers inside it."
+  },
+  {
+   "seed": 100015,
+   "instruction": "Open the drawer of the light wood top cabinet and drop the mouse with scroll wheel in center inside."
+  },
+  {
+   "seed": 100017,
+   "instruction": "Slide open the drawer of the medium-sized cabinet and set the rubikscube with red blue green tiles into it."
+  },
+  {
+   "seed": 100019,
+   "instruction": "Pull open the cabinet with metal reinforcements's drawer and put the soap bar in pale yellow inside."
+  },
+  {
+   "seed": 100022,
+   "instruction": "Pull open the drawer of the light wood top cabinet and move the card box with golden designs into it."
+  },
+  {
+   "seed": 100024,
+   "instruction": "Put the soap bar with light blue shade into the smooth-surface cabinet's drawer once it is opened."
+  },
+  {
+   "seed": 100026,
+   "instruction": "Put the rubikscube into the cabinet with gray sides's drawer once it is opened."
+  },
+  {
+   "seed": 100027,
+   "instruction": "Open the drawer of the cabinet with gray sides before placing the bread with rounded top inside it."
+  },
+  {
+   "seed": 100028,
+   "instruction": "Open the light wood top cabinet's drawer and carefully drop the tea box with beige edges into it."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Slide open the medium-sized cabinet's drawer and drop the blue stapler with ergonomic curve inside."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Open the drawer of the cabinet with metal reinforcements and move the gray mouse with smooth surface into the drawer."
+  },
+  {
+   "seed": 100032,
+   "instruction": "Open the wooden cabinet's drawer and carefully drop the yellow soap into it."
+  },
+  {
+   "seed": 100033,
+   "instruction": "Pull open the rectangular cabinet's drawer and place the light brown box for coffee inside."
+  },
+  {
+   "seed": 100034,
+   "instruction": "Open the cabinet with angled sides's drawer and carefully drop the golden brown bread into it."
+  },
+  {
+   "seed": 100035,
+   "instruction": "Open the storage cabinet's drawer and place the red top black bottom stapler inside it."
+  },
+  {
+   "seed": 100036,
+   "instruction": "Open the light wood cabinet's drawer and move the stapler with blue plastic handle into it."
+  },
+  {
+   "seed": 100037,
+   "instruction": "Open the light wood cabinet's drawer and move the blue toycar with white windows into it."
+  },
+  {
+   "seed": 100040,
+   "instruction": "Open the light wood top cabinet's drawer and move the square-shaped tea-box into it."
+  },
+  {
+   "seed": 100041,
+   "instruction": "Pull open the cabinet with gray sides's drawer and put the dark gray mouse with smooth texture inside."
+  },
+  {
+   "seed": 100042,
+   "instruction": "Open the drawer of the cabinet with metal reinforcements and drop the plastic stapler with metal on base inside."
+  },
+  {
+   "seed": 100043,
+   "instruction": "Open the drawer of the smooth-surface cabinet and move the phone with screen and side buttons into the drawer."
+  },
+  {
+   "seed": 100045,
+   "instruction": "Open the drawer of the wooden cabinet and move the compact phone with shiny texture into the drawer."
+  },
+  {
+   "seed": 100048,
+   "instruction": "Slide open the drawer of the gray and wood cabinet before putting the rectangular playingcards case inside."
+  },
+  {
+   "seed": 100049,
+   "instruction": "Open the drawer of the wooden cabinet before placing the light brown coffee storage container inside it."
+  },
+  {
+   "seed": 100050,
+   "instruction": "Place the phone with smooth glass front into the drawer of the medium-sized cabinet after sliding it open."
+  },
+  {
+   "seed": 100051,
+   "instruction": "Slide the light wood cabinet's drawer open and move the palm-sized black and white phone inside."
+  },
+  {
+   "seed": 100053,
+   "instruction": "Place the toycar featuring black and white wheels into the drawer of the cabinet with angled sides after sliding it open."
+  },
+  {
+   "seed": 100057,
+   "instruction": "Open the drawer of the storage cabinet and move the light gray rectangular cleaning soap into it."
+  },
+  {
+   "seed": 100058,
+   "instruction": "Access the cabinet with metal reinforcements's drawer and set the stapler with curved blue top inside."
+  },
+  {
+   "seed": 100061,
+   "instruction": "Open the drawer of the light wood top cabinet and move the blue toycar with yellow roof accents into the drawer."
+  },
+  {
+   "seed": 100063,
+   "instruction": "Slide open the smooth-surface cabinet's drawer and set the rounded top mouse with glossy logo inside."
+  },
+  {
+   "seed": 100065,
+   "instruction": "Unlock the drawer of the light wood top cabinet and drop the black-bordered rubikscube into it."
+  },
+  {
+   "seed": 100066,
+   "instruction": "Open the drawer of the smooth-surface cabinet and drop the gray rectangular soap with angled edges inside."
+  },
+  {
+   "seed": 100067,
+   "instruction": "Unlock the drawer of the cabinet with metal reinforcements and drop the oval-shaped mouse for computer use into it."
+  },
+  {
+   "seed": 100068,
+   "instruction": "Open the drawer of the cabinet with metal reinforcements and move the light gray soap with angled ends into the drawer."
+  },
+  {
+   "seed": 100069,
+   "instruction": "Open the drawer of the rectangular slanted cabinet and drop the compact matte gray computer mouse inside."
+  },
+  {
+   "seed": 100070,
+   "instruction": "Pull open the drawer of the cabinet with metal reinforcements and place the rectangular soap with rounded corners inside."
+  },
+  {
+   "seed": 100072,
+   "instruction": "Slide open the drawer of the rectangular cabinet and set the flat phone into it."
+  },
+  {
+   "seed": 100074,
+   "instruction": "Pull open the cabinet with angled sides's drawer and place the soft golden bread into it."
+  },
+  {
+   "seed": 100076,
+   "instruction": "Pull open the smooth-surface cabinet's drawer and put the curved blue and silver stapler inside."
+  },
+  {
+   "seed": 100077,
+   "instruction": "Slide open the cabinet with metal reinforcements's drawer and set the compact phone with flat design inside."
+  },
+  {
+   "seed": 100081,
+   "instruction": "Set the small playingcards pack into the rectangular slanted cabinet's drawer after opening it."
+  },
+  {
+   "seed": 100082,
+   "instruction": "Slide open the drawer of the gray and wood cabinet before putting the slim palm-sized phone inside."
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100000,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100004,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100005,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100007,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100010,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100011,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100013,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100016,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100018,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100020,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100021,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100023,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100025,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100031,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100038,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100039,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100044,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100046,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100047,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100052,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100054,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100055,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100056,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100059,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100060,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100062,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100064,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100071,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100073,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100075,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100078,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100079,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100080,
+   "reason": "expert_failed"
+  }
+ ]
+}

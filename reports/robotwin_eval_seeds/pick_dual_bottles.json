@@ -1,0 +1,232 @@
+{
+ "task": "pick_dual_bottles",
+ "instruction_type": "seen",
+ "admitted": [
+  {
+   "seed": 100000,
+   "instruction": "Use separate arms to grasp the bottle with white neck and red top and the bottle with rounded neck simultaneously."
+  },
+  {
+   "seed": 100001,
+   "instruction": "Use both arms to lift the hand-sized soda bottle and the bottle with rounded neck together."
+  },
+  {
+   "seed": 100002,
+   "instruction": "Each arm should lift one bottle: the red-capped bottle and the bottle with white printed label."
+  },
+  {
+   "seed": 100003,
+   "instruction": "Pick up the bottle with ridges on bottom and the medium green bottle with capped neck in one synchronized motion."
+  },
+  {
+   "seed": 100004,
+   "instruction": "Raise the brown bottle with red label and the bottle with rounded neck at the same time."
+  },
+  {
+   "seed": 100006,
+   "instruction": "Raise the medium dark brown bottle and the bottle with narrow top at the same time."
+  },
+  {
+   "seed": 100007,
+   "instruction": "Each arm should lift one bottle: the long thin bottle and the handheld green bottle."
+  },
+  {
+   "seed": 100008,
+   "instruction": "Grasp both bottles, the plastic drink bottle and the medium green bottle, simultaneously."
+  },
+  {
+   "seed": 100009,
+   "instruction": "Lift the medium dark brown bottle with one arm and the handheld green bottle with the other."
+  },
+  {
+   "seed": 100010,
+   "instruction": "Raise the bottle with ridges on bottom and the medium-sized green bottle at the same time."
+  },
+  {
+   "seed": 100011,
+   "instruction": "Raise both the narrow-necked bottle and the handheld green bottle simultaneously."
+  },
+  {
+   "seed": 100012,
+   "instruction": "Lift the red-capped bottle with one arm and the bottle with narrow top with the other."
+  },
+  {
+   "seed": 100014,
+   "instruction": "Pick up both the bottle with white neck and red top and the smooth green bottle using separate arms."
+  },
+  {
+   "seed": 100015,
+   "instruction": "Pick up the bottle with ridges on bottom and the medium-sized green bottle in one synchronized motion."
+  },
+  {
+   "seed": 100016,
+   "instruction": "Each arm should lift one bottle: the medium dark brown bottle and the bottle with white printed label."
+  },
+  {
+   "seed": 100017,
+   "instruction": "Use one arm for the long thin bottle and the other for the bottle with white printed label."
+  },
+  {
+   "seed": 100018,
+   "instruction": "Pick up both the long thin bottle and the medium green bottle using separate arms."
+  },
+  {
+   "seed": 100019,
+   "instruction": "Lift the dark drink bottle with logo and the bottle with white printed label together with both arms."
+  },
+  {
+   "seed": 100021,
+   "instruction": "Grasp the dark drink bottle with logo and the medium-sized green bottle at the same time."
+  },
+  {
+   "seed": 100022,
+   "instruction": "Secure the hand-sized soda bottle and the medium-sized green bottle simultaneously with separate arms."
+  },
+  {
+   "seed": 100023,
+   "instruction": "Hold both the smooth bottle with red lid and the bottle with narrow top, one in each arm."
+  },
+  {
+   "seed": 100025,
+   "instruction": "Hold both the dark drink bottle with logo and the bottle with white printed label, one in each arm."
+  },
+  {
+   "seed": 100026,
+   "instruction": "Lift the two bottles the bottle with white neck and red top and the plastic bottle together."
+  },
+  {
+   "seed": 100027,
+   "instruction": "Pick the medium dark brown bottle as the other arm picks the bottle with rounded neck."
+  },
+  {
+   "seed": 100029,
+   "instruction": "Reach for the brown bottle with red label and the plastic bottle with both arms simultaneously."
+  },
+  {
+   "seed": 100030,
+   "instruction": "Use one arm for the brown bottle with red label and the other for the smooth green bottle."
+  },
+  {
+   "seed": 100031,
+   "instruction": "Lift the two bottles the dark drink bottle with logo and the smooth green bottle together."
+  },
+  {
+   "seed": 100032,
+   "instruction": "Pick up the bottle with ridges on bottom and the medium green bottle with capped neck in one synchronized motion."
+  },
+  {
+   "seed": 100033,
+   "instruction": "Lift the medium dark brown bottle and the smooth green plastic bottle together with both arms."
+  },
+  {
+   "seed": 100034,
+   "instruction": "Grasp the smooth bottle with red lid and the smooth green plastic bottle at the same time."
+  },
+  {
+   "seed": 100035,
+   "instruction": "Use each arm to grab one of the smooth bottle with red lid and the medium-sized green bottle."
+  },
+  {
+   "seed": 100037,
+   "instruction": "Simultaneously grasp and lift the hand-sized soda bottle and the plastic bottle."
+  },
+  {
+   "seed": 100038,
+   "instruction": "Grab the long thin bottle and the plastic bottle together."
+  },
+  {
+   "seed": 100039,
+   "instruction": "Lift the red-capped bottle and the handheld green bottle together with both arms."
+  },
+  {
+   "seed": 100040,
+   "instruction": "Grasp the bottle with white neck and red top and the medium-sized green bottle at the same time."
+  },
+  {
+   "seed": 100041,
+   "instruction": "Take hold of the smooth bottle with red lid and the bottle with white printed label at once."
+  },
+  {
+   "seed": 100042,
+   "instruction": "Raise both the bottle with white neck and red top and the smooth green plastic bottle simultaneously."
+  },
+  {
+   "seed": 100043,
+   "instruction": "Use separate arms to grasp the hand-sized soda bottle and the bottle with rounded neck simultaneously."
+  },
+  {
+   "seed": 100044,
+   "instruction": "Pick the bottle with white neck and red top and the bottle with white printed label up in parallel."
+  },
+  {
+   "seed": 100045,
+   "instruction": "Use one arm for the brown bottle with red label and the other for the green bottle with indented base."
+  },
+  {
+   "seed": 100046,
+   "instruction": "Pick the hand-sized soda bottle and the medium-sized green bottle up in parallel."
+  },
+  {
+   "seed": 100047,
+   "instruction": "Pick up both the hand-sized soda bottle and the smooth green bottle using separate arms."
+  },
+  {
+   "seed": 100048,
+   "instruction": "Take the bottle with ridges on bottom and the smooth green bottle together, one per arm."
+  },
+  {
+   "seed": 100049,
+   "instruction": "Grab both bottles at once: the Coca-Cola bottle and the handheld green bottle."
+  },
+  {
+   "seed": 100050,
+   "instruction": "Use each arm to grab one of the medium dark brown bottle and the handheld green bottle."
+  },
+  {
+   "seed": 100051,
+   "instruction": "Pick up both the long thin bottle and the bottle with ridges near base using separate arms."
+  },
+  {
+   "seed": 100052,
+   "instruction": "Grasp the bottle with white neck and red top and the medium green bottle with capped neck at the same time."
+  },
+  {
+   "seed": 100053,
+   "instruction": "Reach for the medium dark brown bottle and the smooth green bottle with both arms simultaneously."
+  },
+  {
+   "seed": 100054,
+   "instruction": "Take hold of the narrow-necked bottle and the plastic bottle at once."
+  },
+  {
+   "seed": 100055,
+   "instruction": "Pick up both the brown bottle with red label and the medium-sized green bottle using separate arms."
+  }
+ ],
+ "skipped": [
+  {
+   "seed": 100005,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100013,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100020,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100024,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100028,
+   "reason": "expert_failed"
+  },
+  {
+   "seed": 100036,
+   "reason": "expert_failed"
+  }
+ ]
+}
