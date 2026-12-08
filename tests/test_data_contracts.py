@@ -1,5 +1,7 @@
 """01 §7.5 data contracts. The matched-design contract is checkable from configs today."""
 
+import json
+import subprocess
 from pathlib import Path
 
 import h5py
@@ -7,9 +9,13 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from dualmorph.config import RENDER_PARITY_MAE, TrainConfig, assert_matched_design
+from dualmorph.config import RENDER_PARITY_MAE, ROBOTWIN_TASKS, TrainConfig, assert_matched_design
+from dualmorph.data.episodes import list_episodes, read_episode
 from dualmorph.data.images import decode_frame
+from dualmorph.data.loaders import TrainingSet
+from dualmorph.data.splits import split_episodes
 from tests._todo import pending, todo
+from tests.test_episodes import _robotwin_episode
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGS = ROOT / "configs"
@@ -34,9 +40,18 @@ def test_batch_schema():
 # Stratified 32 + 32 sampler and data-order pairing: tests/test_sampler.py.
 
 
-@todo("Phase 1", "training loader honours the held-out split")
-def test_training_loader_never_yields_heldout_episodes():
-    pending("split rules are in tests/test_splits.py; here: the loader excludes Split.heldout and logs the fingerprint")
+def test_training_loader_never_yields_heldout_episodes(tmp_path):
+    # Split rules are tested in tests/test_splits.py; here the loader must apply them.
+    for k in range(20):
+        _robotwin_episode(tmp_path, "click_bell", k, np.full((k + 3, 14), k, dtype=np.float64))
+    split = split_episodes(list_episodes("aloha", tmp_path))
+
+    ts = TrainingSet("aloha", tmp_path)
+
+    seen = {ts.episode_of(i) for i in range(len(ts))}
+    assert seen == {("click_bell", e) for e in split.train["click_bell"]}
+    assert len(ts) == sum(int(e.removeprefix("episode")) + 2 for e in split.train["click_bell"])  # T = k + 3 - 1
+    assert ts.fingerprint == split.fingerprint()  # logged at step 0
 
 
 @pytest.mark.slow
@@ -61,6 +76,29 @@ def test_feature_cache_matches_live():
 
 
 @pytest.mark.slow
-@todo("Phase 1", "RoboTwin conversion replay")
-def test_robotwin_conversion_replay():
-    pending("replaying converted actions reproduces recorded success on 10 episodes")
+@pytest.mark.timeout(1800)
+def test_robotwin_conversion_replay(tmp_path):
+    """Loader actions, replayed on the Spark, reproduce the success of the recorded-qpos replay (Day 0).
+
+    One episode from each of 10 tasks, taken from those whose raw replay succeeded in
+    reports/day0_robotwin_<task>_optix_replay10.json.
+    """
+    root = ROOT / "data/robotwin/extracted"
+    reports = [ROOT / f"reports/day0_robotwin_{t}_optix_replay10.json" for t in ROBOTWIN_TASKS[:10]]
+    if not (root.is_dir() and all(r.exists() for r in reports)):
+        pytest.skip("needs RoboTwin data and the Day-0 10-episode replay reports")
+    picks = {}
+    for task, rep in zip(ROBOTWIN_TASKS[:10], reports, strict=True):
+        k = next(e["episode"] for e in json.loads(rep.read_text())["episodes"] if e["replay_success"])
+        picks[f"{task}/episode{k}"] = read_episode("aloha", root, task, f"episode{k}").actions
+    np.savez(tmp_path / "actions.npz", **picks)
+
+    cmd = (
+        ". tools/robotwin_env.sh && cd third_party/RoboTwin && ../../envs/robotwin/bin/python -W ignore "
+        f"../../tools/robotwin_replay_actions.py {tmp_path / 'actions.npz'}"
+    )
+    out = subprocess.run(["bash", "-c", cmd], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    results = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+
+    assert [r["task"] + "/" + r["episode"] for r in results] == list(picks)
+    assert all(r["success"] for r in results), [r for r in results if not r["success"]]
