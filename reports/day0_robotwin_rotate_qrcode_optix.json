@@ -1,0 +1,50 @@
+{
+  "task": "rotate_qrcode",
+  "denoiser": "optix",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 153,
+      "steps_run": 143,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.8119878768920898,
+        "left": 3.428880214691162,
+        "right": 3.4309375286102295,
+        "head_pil_decode": 2.7320573329925537
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 9.67,
+      "rollout_s": 3.54,
+      "s_per_action": 0.0247
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 152,
+      "steps_run": 142,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.6345876455307007,
+        "left": 3.4466493129730225,
+        "right": 3.4606075286865234,
+        "head_pil_decode": 3.20656681060791
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.2,
+      "rollout_s": 3.45,
+      "s_per_action": 0.0243
+    }
+  ]
+}

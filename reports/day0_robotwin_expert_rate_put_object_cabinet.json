@@ -1,0 +1,28 @@
+{
+  "task": "put_object_cabinet",
+  "n": 20,
+  "successes": 13,
+  "rate": 0.65,
+  "per_seed": [
+    true,
+    true,
+    false,
+    true,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true
+  ]
+}

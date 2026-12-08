@@ -1,0 +1,28 @@
+{
+  "task": "put_bottles_dustbin",
+  "n": 20,
+  "successes": 12,
+  "rate": 0.6,
+  "per_seed": [
+    true,
+    false,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    false,
+    true,
+    false,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false
+  ]
+}

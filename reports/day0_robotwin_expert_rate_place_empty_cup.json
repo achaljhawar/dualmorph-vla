@@ -1,0 +1,28 @@
+{
+  "task": "place_empty_cup",
+  "n": 20,
+  "successes": 18,
+  "rate": 0.9,
+  "per_seed": [
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ]
+}

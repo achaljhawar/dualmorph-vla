@@ -1,0 +1,28 @@
+{
+  "task": "dump_bin_bigbin",
+  "n": 20,
+  "successes": 4,
+  "rate": 0.2,
+  "per_seed": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false
+  ]
+}

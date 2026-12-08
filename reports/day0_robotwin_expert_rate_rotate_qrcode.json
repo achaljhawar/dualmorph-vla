@@ -1,0 +1,28 @@
+{
+  "task": "rotate_qrcode",
+  "n": 20,
+  "successes": 18,
+  "rate": 0.9,
+  "per_seed": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true
+  ]
+}

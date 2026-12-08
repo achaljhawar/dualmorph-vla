@@ -1,0 +1,28 @@
+{
+  "task": "move_playingcard_away",
+  "n": 20,
+  "successes": 20,
+  "rate": 1.0,
+  "per_seed": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ]
+}

@@ -3,7 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from dualmorph.config import EMBODIMENTS, H_MAX, TrainConfig, assert_matched_design
+from dualmorph.config import (
+    EMBODIMENTS,
+    H_MAX,
+    ROBOTWIN_INFEASIBLE_ON_SPARK,
+    ROBOTWIN_TASKS,
+    TrainConfig,
+    assert_matched_design,
+)
 
 BASE = dict(name="t", seed=0, steps=1000)
 USEP = dict(BASE, routing="coupled", topology="unified_sep_expert", embodiments=("franka", "aloha"))
@@ -92,3 +99,8 @@ def test_matched_design_rejects_mismatch(diff):
 def test_matched_design_argument_order():
     with pytest.raises(ValueError):
         assert_matched_design(spec("franka"), cfg())
+
+
+def test_robotwin_task_set_is_16_feasible_tasks():
+    assert len(set(ROBOTWIN_TASKS)) == len(ROBOTWIN_TASKS) == 16
+    assert not set(ROBOTWIN_TASKS) & set(ROBOTWIN_INFEASIBLE_ON_SPARK)

@@ -30,7 +30,7 @@ class EmbodimentSpec:
     action_dim: int
     action_kind: str
     camera_keys: tuple[str, ...]
-    image_hw: tuple[int, int]
+    image_hw: tuple[int, int]  # dataset frame size; evaluators must render at exactly this size
     image_transform: str  # applied to a live sim render to match dataset frames
     image_codec: str  # how stored frames must be decoded to get RGB
     control_hz: float  # rate of one dataset frame / one policy action
@@ -75,6 +75,29 @@ EMBODIMENTS: Final[dict[str, EmbodimentSpec]] = {
     ),
 }
 H_MAX: Final = max(s.horizon for s in EMBODIMENTS.values())
+
+# RoboTwin task set (01a §3): the 16 tasks closest to 60% Pi0-Easy (RoboTwin 2.0, Table 10), after
+# the 2026-12-09 Spark-feasibility amendment (expert rate on the Spark >= 0.75x x86, replay works).
+ROBOTWIN_TASKS: Final = (
+    "move_can_pot",
+    "press_stapler",
+    "click_alarmclock",
+    "pick_dual_bottles",
+    "put_bottles_dustbin",
+    "place_empty_cup",
+    "move_playingcard_away",
+    "put_object_cabinet",
+    "rotate_qrcode",
+    "handover_block",
+    "click_bell",
+    "beat_block_hammer",
+    "stack_blocks_two",
+    "place_can_basket",
+    "open_microwave",
+    "place_burger_fries",
+)
+# Failed Spark feasibility on Day 0 (reports/day0.md); never add them back without a new survey.
+ROBOTWIN_INFEASIBLE_ON_SPARK: Final = ("stack_bowls_three", "dump_bin_bigbin")
 
 # Evaluator render settings (Day 0). SAPIEN's bundled OIDN CUDA module has no sm_121 code, so
 # RoboTwin's default "oidn" denoiser silently fails on GB10 and leaves ray-tracing noise

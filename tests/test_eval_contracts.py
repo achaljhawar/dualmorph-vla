@@ -12,9 +12,11 @@ def test_robotwin_eval_uses_optix_and_passes_render_parity():
 
 
 @pytest.mark.slow
-@todo("Phase 1", "LIBERO evaluator applies rot180 and passes render parity")
-def test_libero_eval_orientation():
-    pending("eval_libero rotates sim renders 180 deg before the policy sees them")
+@todo("Phase 1", "LIBERO evaluator renders at dataset size, applies rot180, passes render parity")
+def test_libero_eval_render_matches_training_frames():
+    # Day 0: LeRobot renders 360x360 by default; rendering at the 256x256 training size lifted
+    # lerobot/smolvla_libero on LIBERO-Spatial from 79/100 to 85/100.
+    pending("eval_libero renders at EMBODIMENTS['franka'].image_hw and rotates 180 deg before the policy")
 
 
 @todo("Phase 1", "paired initial states")

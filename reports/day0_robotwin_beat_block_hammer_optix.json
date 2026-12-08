@@ -1,0 +1,50 @@
+{
+  "task": "beat_block_hammer",
+  "denoiser": "optix",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 126,
+      "steps_run": 125,
+      "replay_success": false,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.8017404675483704,
+        "left": 3.479522466659546,
+        "right": 3.4836719036102295,
+        "head_pil_decode": 5.10574197769165
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 11.21,
+      "rollout_s": 3.25,
+      "s_per_action": 0.026
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 115,
+      "steps_run": 110,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.8074045181274414,
+        "left": 3.458528757095337,
+        "right": 3.4632248878479004,
+        "head_pil_decode": 5.506840229034424
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.18,
+      "rollout_s": 2.87,
+      "s_per_action": 0.0261
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "task": "place_can_basket",
+  "n": 20,
+  "successes": 15,
+  "rate": 0.75,
+  "per_seed": [
+    true,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ]
+}

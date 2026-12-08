@@ -1,0 +1,50 @@
+{
+  "task": "pick_dual_bottles",
+  "denoiser": "optix",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 125,
+      "steps_run": 109,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 1.1127387285232544,
+        "left": 4.110442638397217,
+        "right": 3.4868359565734863,
+        "head_pil_decode": 4.4788498878479
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 16.43,
+      "rollout_s": 2.92,
+      "s_per_action": 0.0268
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 132,
+      "steps_run": 113,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 1.0704947710037231,
+        "left": 3.537226676940918,
+        "right": 3.858394145965576,
+        "head_pil_decode": 4.652725696563721
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.41,
+      "rollout_s": 3.12,
+      "s_per_action": 0.0276
+    }
+  ]
+}

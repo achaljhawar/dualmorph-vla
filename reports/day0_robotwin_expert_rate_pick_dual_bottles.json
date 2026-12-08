@@ -1,0 +1,28 @@
+{
+  "task": "pick_dual_bottles",
+  "n": 20,
+  "successes": 17,
+  "rate": 0.85,
+  "per_seed": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    false
+  ]
+}

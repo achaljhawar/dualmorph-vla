@@ -1,0 +1,50 @@
+{
+  "task": "put_object_cabinet",
+  "denoiser": "optix",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 273,
+      "steps_run": 263,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 1.2717187404632568,
+        "left": 3.5892622470855713,
+        "right": 3.59114146232605,
+        "head_pil_decode": 22.164106369018555
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 10.7,
+      "rollout_s": 8.45,
+      "s_per_action": 0.0321
+    },
+    {
+      "episode": 1,
+      "seed": 8,
+      "T": 268,
+      "steps_run": 258,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 1.1524652242660522,
+        "left": 3.5474305152893066,
+        "right": 3.6419098377227783,
+        "head_pil_decode": 20.85181427001953
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.19,
+      "rollout_s": 7.14,
+      "s_per_action": 0.0277
+    }
+  ]
+}

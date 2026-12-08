@@ -1,0 +1,50 @@
+{
+  "task": "dump_bin_bigbin",
+  "denoiser": "optix",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 5,
+      "T": 171,
+      "steps_run": 111,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.9290321469306946,
+        "left": 2.9367403984069824,
+        "right": 3.4367058277130127,
+        "head_pil_decode": 4.706376075744629
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 12.94,
+      "rollout_s": 3.89,
+      "s_per_action": 0.035
+    },
+    {
+      "episode": 1,
+      "seed": 6,
+      "T": 337,
+      "steps_run": 289,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.9034808874130249,
+        "left": 2.9111502170562744,
+        "right": 3.4342665672302246,
+        "head_pil_decode": 4.372274398803711
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.32,
+      "rollout_s": 8.6,
+      "s_per_action": 0.0297
+    }
+  ]
+}
