@@ -1,0 +1,49 @@
+{
+  "task": "open_microwave",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 427,
+      "steps_run": 362,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 4.713090419769287,
+        "left": 7.240672588348389,
+        "right": 7.108098983764648,
+        "head_pil_decode": 6.195190906524658
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 7.81,
+      "rollout_s": 6.74,
+      "s_per_action": 0.0186
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 451,
+      "steps_run": 386,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 4.7353386878967285,
+        "left": 7.419374942779541,
+        "right": 7.044930458068848,
+        "head_pil_decode": 6.204288005828857
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.11,
+      "rollout_s": 6.94,
+      "s_per_action": 0.018
+    }
+  ]
+}

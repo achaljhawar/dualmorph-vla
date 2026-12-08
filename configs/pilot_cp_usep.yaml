@@ -1,0 +1,7 @@
+# Phase P convergence run (01a §7): CP U-sep to 30k steps. N for the matrix is fixed from this run.
+name: pilot_cp_usep_s0
+routing: coupled
+topology: unified_sep_expert
+embodiments: [franka, aloha]
+seed: 0
+steps: 30000

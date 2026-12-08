@@ -1,0 +1,49 @@
+{
+  "task": "place_burger_fries",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 243,
+      "steps_run": 219,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 4.431033134460449,
+        "left": 6.650138854980469,
+        "right": 6.810156345367432,
+        "head_pil_decode": 31.39508628845215
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 10.98,
+      "rollout_s": 7.17,
+      "s_per_action": 0.0328
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 241,
+      "steps_run": 217,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 3.8468575477600098,
+        "left": 6.580264568328857,
+        "right": 6.733285427093506,
+        "head_pil_decode": 11.604044914245605
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.13,
+      "rollout_s": 7.15,
+      "s_per_action": 0.033
+    }
+  ]
+}

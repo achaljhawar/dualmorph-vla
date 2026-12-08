@@ -1,0 +1,61 @@
+[project]
+name = "dualmorph-vla"
+version = "0.0.1"
+requires-python = "==3.12.*"
+dependencies = [
+  "torch==2.14.1",
+  "torchvision",
+  "lerobot[smolvla,libero]==0.7.0",
+  "h5py>=3.16.0",
+  "pydantic>=2.14.4",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "beartype>=0.23.1",
+    "hypothesis>=6.170.33",
+    "import-linter>=2.17",
+    "jaxtyping>=0.3.11",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-timeout>=2.4.0",
+    "ruff>=0.17.6",
+    "semgrep>=1.188.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dualmorph"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["third_party", "envs", "data", "wheels", "tools/semgrep"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "NPY"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "basic"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: needs simulators, GPU or full data; excluded from preflight"]
+timeout = 120
+addopts = "-ra --strict-markers"
+xfail_strict = true

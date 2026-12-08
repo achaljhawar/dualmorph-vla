@@ -1,0 +1,50 @@
+{
+  "task": "handover_block",
+  "denoiser": "optix",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 295,
+      "steps_run": 285,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.9305078387260437,
+        "left": 3.8713064193725586,
+        "right": 3.6066362857818604,
+        "head_pil_decode": 11.028034210205078
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 29.62,
+      "rollout_s": 6.74,
+      "s_per_action": 0.0237
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 277,
+      "steps_run": 267,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.9876736402511597,
+        "left": 3.4898438453674316,
+        "right": 3.6342275142669678,
+        "head_pil_decode": 14.1381254196167
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.19,
+      "rollout_s": 5.96,
+      "s_per_action": 0.0223
+    }
+  ]
+}

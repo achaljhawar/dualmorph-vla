@@ -1,0 +1,170 @@
+"""Typed run configuration: illegal experiment configs cannot be constructed (01 §7.1).
+
+Interface constants were measured on Day 0 (reports/day0.md); tests pin them.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Embodiment = Literal["franka", "aloha"]
+Routing = Literal["frozen", "coupled", "expert_first"]
+Topology = Literal["specialist", "unified_shared_expert", "unified_sep_expert"]
+
+CHUNK_SECONDS: Final = 0.8
+MAX_VIEWS: Final = 3
+
+
+@dataclass(frozen=True)
+class EmbodimentSpec:
+    name: str
+    benchmark: str
+    state_dim: int
+    action_dim: int
+    action_kind: str
+    camera_keys: tuple[str, ...]
+    image_hw: tuple[int, int]
+    image_transform: str  # applied to a live sim render to match dataset frames
+    image_codec: str  # how stored frames must be decoded to get RGB
+    control_hz: float  # rate of one dataset frame / one policy action
+
+    @property
+    def horizon(self) -> int:
+        return round(CHUNK_SECONDS * self.control_hz)
+
+    @property
+    def n_views(self) -> int:
+        return len(self.camera_keys)
+
+
+# Day-0 verified 2026-12-08. LIBERO: info.json says fps 10, but a frame is one 20 Hz env step.
+# RoboTwin: save_freq 15 at a 250 Hz sim step; action(t) == qpos(t+1).
+EMBODIMENTS: Final[dict[str, EmbodimentSpec]] = {
+    "franka": EmbodimentSpec(
+        name="franka",
+        benchmark="libero",
+        state_dim=8,
+        action_dim=7,
+        action_kind="eef_delta_pose+gripper",
+        camera_keys=("observation.images.image", "observation.images.image2"),
+        image_hw=(256, 256),
+        image_transform="rot180",
+        image_codec="standard",
+        control_hz=20.0,
+    ),
+    "aloha": EmbodimentSpec(
+        name="aloha",
+        benchmark="robotwin2",
+        state_dim=14,
+        action_dim=14,
+        action_kind="joint_pos_next",
+        camera_keys=("head_camera", "left_camera", "right_camera"),
+        image_hw=(240, 320),
+        image_transform="identity",
+        # Day 0: all 16 tasks are legacy bitstreams (cv2.imencode on RGB). PIL/ffmpeg decode them
+        # with red/blue swapped; decode with RoboTwin data/decode_image_bit.py (cv2.imdecode).
+        image_codec="robotwin_bitstream",
+        control_hz=250.0 / 15.0,
+    ),
+}
+H_MAX: Final = max(s.horizon for s in EMBODIMENTS.values())
+
+# Evaluator render settings (Day 0). SAPIEN's bundled OIDN CUDA module has no sm_121 code, so
+# RoboTwin's default "oidn" denoiser silently fails on GB10 and leaves ray-tracing noise
+# (frame-0 MAE vs dataset: head 4.4, wrist 6.7). OptiX ships with the driver: head 1.1, wrist 3.5.
+ROBOTWIN_RT_DENOISER: Final = "optix"
+# Frame-0 render-parity tolerances (mean abs error, 0-255 RGB), set from Day-0 measurements.
+RENDER_PARITY_MAE: Final = {"aloha": {"head": 2.0, "wrist": 4.5}}
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class OptimConfig(_Frozen):
+    lr_vlm: float = Field(default=1e-5, gt=0)
+    lr_expert: float = Field(default=1e-4, gt=0)
+    warmup_frac: float = Field(default=0.05, ge=0, lt=1)
+    clip_norm: float = Field(default=1.0, gt=0)  # applied per param group
+    weight_decay: float = Field(default=0.0, ge=0)
+
+
+class TrainConfig(_Frozen):
+    name: str
+    routing: Routing
+    topology: Topology
+    embodiments: tuple[Embodiment, ...]
+    seed: int = Field(ge=0)
+    steps: int = Field(gt=0)
+    batch_per_embodiment: int = Field(default=32, gt=0)
+    expert_first_frac: float | None = None
+    ef_ramp_steps: int = Field(default=500, ge=0)
+    diag_every: int = Field(default=200, gt=0)
+    optim: OptimConfig = OptimConfig()
+
+    @model_validator(mode="after")
+    def _check(self) -> TrainConfig:
+        if len(set(self.embodiments)) != len(self.embodiments):
+            raise ValueError("embodiments must be unique")
+        if self.topology == "specialist":
+            if len(self.embodiments) != 1:
+                raise ValueError("specialist runs train exactly one embodiment")
+        elif tuple(sorted(self.embodiments)) != ("aloha", "franka"):
+            raise ValueError(f"{self.topology} trains both embodiments: ('franka', 'aloha')")
+        if self.routing == "expert_first":
+            if self.expert_first_frac is None or not 0 < self.expert_first_frac < 1:
+                raise ValueError("expert_first needs expert_first_frac in (0, 1)")
+            if self.switch_step + self.ef_ramp_steps > self.steps:
+                raise ValueError("expert-first switch + LR ramp must end before the last step")
+        elif self.expert_first_frac is not None:
+            raise ValueError("expert_first_frac is only valid with routing='expert_first'")
+        return self
+
+    @property
+    def switch_step(self) -> int:
+        assert self.expert_first_frac is not None
+        return round(self.expert_first_frac * self.steps)
+
+    def samples_seen(self, e: Embodiment) -> int:
+        return self.steps * self.batch_per_embodiment if e in self.embodiments else 0
+
+    def config_hash(self) -> str:
+        blob = json.dumps(self.model_dump(mode="json"), sort_keys=True).encode()
+        return hashlib.sha256(blob).hexdigest()[:16]
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> TrainConfig:
+        return cls.model_validate(yaml.safe_load(Path(path).read_text()))
+
+
+# Fields that must be identical between a unified run and its paired specialists (01a §5).
+MATCHED_FIELDS: Final = (
+    "routing",
+    "seed",
+    "steps",
+    "batch_per_embodiment",
+    "expert_first_frac",
+    "ef_ramp_steps",
+    "optim",
+)
+
+
+def assert_matched_design(unified: TrainConfig, specialist: TrainConfig) -> None:
+    """A specialist is a valid pair for a unified run only if every optimisation knob matches."""
+    if unified.topology == "specialist" or specialist.topology != "specialist":
+        raise ValueError("expects (unified, specialist)")
+    (e,) = specialist.embodiments
+    bad = [f for f in MATCHED_FIELDS if getattr(unified, f) != getattr(specialist, f)]
+    if bad:
+        raise ValueError(f"unified/specialist mismatch on {bad}: fix the config, do not compare these runs")
+    if unified.samples_seen(e) != specialist.samples_seen(e):
+        raise ValueError(
+            f"{e}: unified sees {unified.samples_seen(e)} samples, specialist {specialist.samples_seen(e)}"
+        )

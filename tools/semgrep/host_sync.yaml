@@ -1,0 +1,19 @@
+rules:
+  - id: no-host-sync-in-train-step
+    languages: [python]
+    severity: ERROR
+    message: >-
+      .item()/.cpu()/.tolist()/.numpy() inside train_step forces a GPU sync every step. Return tensors
+      and log them every diag_every steps outside train_step.
+    paths:
+      include: ["src/", "host_sync.py"]
+    patterns:
+      - pattern-inside: |
+          def train_step(...):
+              ...
+      - pattern-either:
+          - pattern: $X.item()
+          - pattern: $X.cpu()
+          - pattern: $X.tolist()
+          - pattern: $X.numpy()
+          - pattern: float($X)

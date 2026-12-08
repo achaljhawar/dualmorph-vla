@@ -1,0 +1,6 @@
+name: pilot_sf_cp_s0
+routing: coupled
+topology: specialist
+embodiments: [franka]
+seed: 0
+steps: 30000

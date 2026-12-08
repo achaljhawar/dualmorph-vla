@@ -1,0 +1,148 @@
+{
+  "per_task": [
+    {
+      "task_group": "libero_spatial",
+      "task_id": 5,
+      "metrics": {
+        "sum_rewards": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "max_rewards": [
+          1.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "successes": [
+          true,
+          false,
+          false,
+          true,
+          false,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true,
+          false,
+          true,
+          false,
+          true,
+          false,
+          true,
+          true,
+          false,
+          false
+        ],
+        "video_paths": [
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_0.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_1.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_2.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_3.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_4.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_5.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_6.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_7.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_8.mp4",
+          "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_9.mp4"
+        ],
+        "predicted_video_paths": []
+      },
+      "n_episodes": 20,
+      "n_success": 11,
+      "pc_success": 55.0,
+      "pc_success_ci95": [
+        34.20853424503424,
+        74.18021417443758
+      ]
+    }
+  ],
+  "per_group": {
+    "libero_spatial": {
+      "avg_sum_reward": 0.55,
+      "avg_max_reward": 0.55,
+      "pc_success": 55.00000000000001,
+      "n_episodes": 20,
+      "n_success": 11,
+      "pc_success_ci95": [
+        34.20853424503424,
+        74.18021417443758
+      ],
+      "video_paths": [
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_0.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_1.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_2.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_3.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_4.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_5.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_6.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_7.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_8.mp4",
+        "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_9.mp4"
+      ],
+      "predicted_video_paths": []
+    }
+  },
+  "overall": {
+    "avg_sum_reward": 0.55,
+    "avg_max_reward": 0.55,
+    "pc_success": 55.00000000000001,
+    "n_episodes": 20,
+    "n_success": 11,
+    "pc_success_ci95": [
+      34.20853424503424,
+      74.18021417443758
+    ],
+    "eval_s": 412.5757427215576,
+    "eval_ep_s": 20.62878715991974,
+    "video_paths": [
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_0.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_1.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_2.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_3.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_4.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_5.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_6.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_7.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_8.mp4",
+      "reports/parity_task5_hfvla/videos/libero_spatial_5/eval_episode_9.mp4"
+    ],
+    "predicted_video_paths": []
+  }
+}

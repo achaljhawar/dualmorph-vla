@@ -1,0 +1,28 @@
+{
+  "task": "move_can_pot",
+  "n": 20,
+  "successes": 17,
+  "rate": 0.85,
+  "per_seed": [
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+    true
+  ]
+}

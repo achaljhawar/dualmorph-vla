@@ -1,0 +1,50 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.ipynb_checkpoints/
+
+# ---- Environments (rebuilt from pyproject.toml/uv.lock and envs/*.lock.txt) ----
+.venv/
+envs/*
+!envs/*.lock.txt
+!envs/README.md
+
+# ---- Data, checkpoints, run outputs (large; rebuildable or kept off-repo) ----
+/data/
+/checkpoints/
+/wandb/
+/outputs/
+/wheels/
+*.whl
+*.safetensors
+*.pt
+*.ckpt
+*.hdf5
+*.zip
+
+# ---- Third-party sources: pinned by commit, our edits live in patches/ ----
+third_party/*
+!third_party/README.md
+
+# ---- Reports: keep summaries (md/json/png), drop logs, pids, rollout videos ----
+reports/**/*.log
+reports/**/*.pid
+reports/**/videos/
+reports/robotwin_tmp/
+*.mp4
+
+# ---- Secrets / editor / OS ----
+.env
+.env.*
+*.pem
+.DS_Store
+*.swp
+.vscode/
+.idea/

@@ -1,0 +1,50 @@
+{
+  "task": "click_alarmclock",
+  "denoiser": "optix",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 1,
+      "T": 77,
+      "steps_run": 58,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.7082682251930237,
+        "left": 3.444540023803711,
+        "right": 3.466879367828369,
+        "head_pil_decode": 2.699995756149292
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 16.22,
+      "rollout_s": 1.36,
+      "s_per_action": 0.0235
+    },
+    {
+      "episode": 1,
+      "seed": 2,
+      "T": 97,
+      "steps_run": 69,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 0.8998481035232544,
+        "left": 3.4569878578186035,
+        "right": 3.451289176940918,
+        "head_pil_decode": 3.639735221862793
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.19,
+      "rollout_s": 1.68,
+      "s_per_action": 0.0243
+    }
+  ]
+}

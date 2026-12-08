@@ -1,0 +1,77 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 03e241d..6e9f66f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -47,7 +47,7 @@ set_target_properties(mp PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+ file(GLOB_RECURSE MPLIB_MKDOC_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/include/mplib/*.h")
+ list(FILTER MPLIB_MKDOC_HEADER EXCLUDE REGEX "types.h|macros")
+ add_custom_target(
+-  pybind11_mkdoc ALL
++  pybind11_mkdoc
+   COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/dev/mkdoc.sh"
+                "-I$<JOIN:$<TARGET_PROPERTY:mp,INCLUDE_DIRECTORIES>,;-I>"
+   BYPRODUCTS "${CMAKE_CURRENT_SOURCE_DIR}/pybind/docstring/*.h"
+@@ -63,7 +63,7 @@ file(GLOB_RECURSE PYBIND_SRC "${CMAKE_CURRENT_SOURCE_DIR}/pybind/*.cpp")
+ pybind11_add_module(pymp ${PYBIND_SRC})
+ target_link_libraries(pymp PRIVATE mp)
+ target_include_directories(pymp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/pybind")
+-add_dependencies(pymp pybind11_mkdoc)
++# add_dependencies(pymp pybind11_mkdoc)  # aarch64 port: use committed docstrings
+ 
+ # compile test_articulated_model and run the test
+ add_executable(test_articulated_model "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_articulated_model.cpp")
+diff --git a/dev/build_wheels.sh b/dev/build_wheels.sh
+index 14a7e88..a2f46c9 100755
+--- a/dev/build_wheels.sh
++++ b/dev/build_wheels.sh
+@@ -66,7 +66,7 @@ build_wheel() {
+ 
+   echo_info "Building wheel for python${PY_VERSION} in docker '${IMGNAME}'"
+   local temp_cont_name="mplib_build_$(date "+%Y%m%d_%H%M%S")"
+-  docker create --name="$temp_cont_name" \
++  docker create --network host -w /MPlib --name="$temp_cont_name" \
+     "$IMGNAME" \
+     bash -c "$BUILD_WHEEL_CMD"
+   docker cp . "${temp_cont_name}:/MPlib"
+diff --git a/docker/Dockerfile b/docker/Dockerfile
+index 77f59d3..0d54f7f 100644
+--- a/docker/Dockerfile
++++ b/docker/Dockerfile
+@@ -1,4 +1,5 @@
+-FROM quay.io/pypa/manylinux2014_x86_64
++FROM quay.io/pypa/manylinux2014_aarch64
++ENV CMAKE_POLICY_VERSION_MINIMUM=3.5
+ 
+ # basic development tools
+ RUN yum update -y && yum install -y wget git && yum upgrade -y && yum clean all
+@@ -23,7 +24,7 @@ RUN git clone --single-branch -b v2.1 --depth 1 https://github.com/danfis/libccd
+ # Reference: https://www.boost.org/doc/libs/1_76_0/more/getting_started/unix-variants.html#easy-build-and-install
+ # NOTE(jigu): there are compilation errors when boost.python is also built.
+ # To build boost.python, maybe we need to refer to https://www.boost.org/doc/libs/1_35_0/libs/python/doc/building.html#examples
+-RUN wget https://boostorg.jfrog.io/artifactory/main/release/1.84.0/source/boost_1_84_0.tar.gz && \
++RUN wget https://archives.boost.io/release/1.84.0/source/boost_1_84_0.tar.gz && \
+     tar -xf boost_1_84_0.tar.gz && \
+     rm boost_1_84_0.tar.gz && \
+     cd boost_1_84_0 && ./bootstrap.sh --without-libraries=python && ./b2 install && \
+@@ -99,9 +100,7 @@ RUN git clone --single-branch -b v1.5.1 --depth 1 https://github.com/orocos/oroc
+     rm -rf /workspace/orocos_kinematics_dynamics
+ 
+ # clang library for pybind11_mkdoc
+-RUN yum-config-manager --add-repo=https://buildlogs.centos.org/c7-llvm-toolset-11.0.x86_64 && \
+-  yum update -y && yum install -y --nogpgcheck llvm-toolset-11.0-clang-11.0.1 && \
+-  yum upgrade -y && yum clean all
++# aarch64 port: x86-only clang step removed; pybind/docstring headers are pre-generated
+ ENV LLVM_DIR_PATH=/opt/rh/llvm-toolset-11.0/root/usr/lib64 \
+     CLANG_INCLUDE_DIR=/opt/rh/llvm-toolset-11.0/root/usr/lib64/clang/11.0.1/include
+ 
+diff --git a/pyproject.toml b/pyproject.toml
+index b33bd55..23abff3 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools>=61.0", "setuptools-git-versioning<2", "libclang==11.0.1"]
++requires = ["setuptools>=61.0", "setuptools-git-versioning<2"]
+ build-backend = "setuptools.build_meta"
+ 
+ [project]

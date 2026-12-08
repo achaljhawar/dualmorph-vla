@@ -1,0 +1,49 @@
+{
+  "task": "move_playingcard_away",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 117,
+      "steps_run": 107,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 3.698988676071167,
+        "left": 6.550134658813477,
+        "right": 6.708276748657227,
+        "head_pil_decode": 4.848927974700928
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 8.58,
+      "rollout_s": 2.32,
+      "s_per_action": 0.0217
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 116,
+      "steps_run": 106,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 3.6458637714385986,
+        "left": 6.54481315612793,
+        "right": 6.714271068572998,
+        "head_pil_decode": 4.818424701690674
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.11,
+      "rollout_s": 2.3,
+      "s_per_action": 0.0217
+    }
+  ]
+}

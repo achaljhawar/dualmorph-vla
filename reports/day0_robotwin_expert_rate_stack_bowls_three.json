@@ -1,0 +1,28 @@
+{
+  "task": "stack_bowls_three",
+  "n": 20,
+  "successes": 2,
+  "rate": 0.1,
+  "per_seed": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false
+  ]
+}

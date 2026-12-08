@@ -1,0 +1,60 @@
+rules:
+  - id: no-python-random
+    languages: [python]
+    severity: ERROR
+    message: All randomness goes through dualmorph.rng (per-embodiment streams). Do not use the random module.
+    paths:
+      include: ["src/", "rng.py"]
+    pattern-either:
+      - pattern: import random
+      - pattern: from random import $X
+  - id: no-global-numpy-rng
+    languages: [python]
+    severity: ERROR
+    message: Global NumPy RNG breaks seed pairing. Draw from stream.np (dualmorph.rng.make_stream).
+    paths:
+      include: ["src/", "rng.py"]
+    patterns:
+      - pattern-either:
+          - pattern: numpy.random.$FN(...)
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(?!default_rng$|Generator$|SeedSequence$|PCG64$|PCG64DXSM$|Philox$|BitGenerator$).*
+  - id: torch-random-needs-generator
+    languages: [python]
+    severity: ERROR
+    message: Pass generator=stream.torch (dualmorph.rng) so draws are seed-paired across conditions.
+    paths:
+      include: ["src/", "rng.py"]
+    patterns:
+      - pattern-either:
+          - pattern: torch.$FN(...)
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(rand|randn|randint|randperm|normal|bernoulli|multinomial|poisson)$
+      - pattern-not: torch.$FN(..., generator=$G, ...)
+  - id: no-generatorless-torch-random
+    languages: [python]
+    severity: ERROR
+    message: torch.*_like random functions and distribution .sample() take no generator; use dualmorph.rng.
+    paths:
+      include: ["src/", "rng.py"]
+    pattern-either:
+      - pattern: torch.rand_like(...)
+      - pattern: torch.randn_like(...)
+      - pattern: torch.randint_like(...)
+      - pattern: torch.distributions.$D(...).sample(...)
+      - pattern: torch.distributions.$D(...).rsample(...)
+  - id: inplace-random-needs-generator
+    languages: [python]
+    severity: ERROR
+    message: In-place random fills and nn.init draws must pass generator=stream.torch (dualmorph.rng, stream "init").
+    paths:
+      include: ["src/", "rng.py"]
+    patterns:
+      - pattern-either:
+          - pattern: $X.$M(...)
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(normal_|uniform_|bernoulli_|random_|exponential_|geometric_|cauchy_|log_normal_|trunc_normal_|xavier_uniform_|xavier_normal_|kaiming_uniform_|kaiming_normal_|orthogonal_|sparse_)$
+      - pattern-not: $X.$M(..., generator=$G, ...)

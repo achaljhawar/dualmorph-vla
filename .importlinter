@@ -1,0 +1,31 @@
+[importlinter]
+root_package = dualmorph
+
+[importlinter:contract:models-no-data]
+name = models must not import data (keeps the model swappable and data-agnostic)
+type = forbidden
+source_modules = dualmorph.models
+forbidden_modules =
+    dualmorph.data
+    dualmorph.eval
+    dualmorph.train
+
+[importlinter:contract:eval-no-train-split]
+name = eval must not import training-split loaders (no train/eval leakage)
+type = forbidden
+source_modules = dualmorph.eval
+forbidden_modules =
+    dualmorph.data.loaders
+    dualmorph.train
+
+[importlinter:contract:leaf-modules]
+name = config and rng are leaves
+type = forbidden
+source_modules =
+    dualmorph.config
+    dualmorph.rng
+forbidden_modules =
+    dualmorph.models
+    dualmorph.data
+    dualmorph.eval
+    dualmorph.train

@@ -1,0 +1,6 @@
+name: pilot_sa_cp_s0
+routing: coupled
+topology: specialist
+embodiments: [aloha]
+seed: 0
+steps: 30000

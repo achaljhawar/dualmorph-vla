@@ -1,0 +1,49 @@
+{
+  "task": "stack_bowls_three",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 1,
+      "T": 442,
+      "steps_run": 441,
+      "replay_success": false,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 4.361996650695801,
+        "left": 6.594869613647461,
+        "right": 6.98660135269165,
+        "head_pil_decode": 7.811519145965576
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 8.38,
+      "rollout_s": 9.5,
+      "s_per_action": 0.0215
+    },
+    {
+      "episode": 1,
+      "seed": 4,
+      "T": 479,
+      "steps_run": 478,
+      "replay_success": false,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 4.572304725646973,
+        "left": 7.129995822906494,
+        "right": 4.83323335647583,
+        "head_pil_decode": 8.152738571166992
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.14,
+      "rollout_s": 10.51,
+      "s_per_action": 0.022
+    }
+  ]
+}

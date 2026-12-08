@@ -1,0 +1,8 @@
+# Template for the matrix EF block; steps is replaced by the pilot's N.
+name: ef_usep_s0
+routing: expert_first
+topology: unified_sep_expert
+embodiments: [franka, aloha]
+seed: 0
+steps: 30000
+expert_first_frac: 0.2

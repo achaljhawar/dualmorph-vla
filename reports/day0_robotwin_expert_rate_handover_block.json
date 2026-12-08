@@ -1,0 +1,28 @@
+{
+  "task": "handover_block",
+  "n": 20,
+  "successes": 19,
+  "rate": 0.95,
+  "per_seed": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true
+  ]
+}

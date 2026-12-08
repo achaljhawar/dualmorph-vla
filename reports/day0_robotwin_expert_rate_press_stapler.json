@@ -1,0 +1,28 @@
+{
+  "task": "press_stapler",
+  "n": 20,
+  "successes": 19,
+  "rate": 0.95,
+  "per_seed": [
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ]
+}

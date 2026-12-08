@@ -1,0 +1,49 @@
+{
+  "task": "handover_block",
+  "episodes": [
+    {
+      "episode": 0,
+      "seed": 0,
+      "T": 295,
+      "steps_run": 285,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 4.1863627433776855,
+        "left": 7.082165718078613,
+        "right": 7.008047103881836,
+        "head_pil_decode": 12.663281440734863
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 8.86,
+      "rollout_s": 6.51,
+      "s_per_action": 0.0228
+    },
+    {
+      "episode": 1,
+      "seed": 1,
+      "T": 277,
+      "steps_run": 267,
+      "replay_success": true,
+      "state0_max_abs_err": 0.0,
+      "render_mae": {
+        "head": 4.316115379333496,
+        "left": 6.774192810058594,
+        "right": 6.99989128112793,
+        "head_pil_decode": 15.65424919128418
+      },
+      "sim_head_shape": [
+        240,
+        320,
+        3
+      ],
+      "setup_s": 0.11,
+      "rollout_s": 5.89,
+      "s_per_action": 0.022
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+rules:
+  - id: no-detach-in-models
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Stop-gradients in src/dualmorph/models are the experimental variable. Use
+      route_kv(kv, cfg.routing) for the VLM->expert KV path, or freeze_() for frozen params;
+      inference-only code goes in a method decorated @torch.inference_mode().
+    paths:
+      include: ["src/dualmorph/models/", "no_detach.py"]
+    patterns:
+      - pattern-either:
+          - pattern: $X.detach()
+          - pattern: $X.detach_()
+          - pattern: $X.requires_grad_(False)
+          - pattern: $X.requires_grad = False
+          - pattern: torch.no_grad()
+          - pattern: torch.set_grad_enabled(False)
+      - pattern-not-inside: |
+          def route_kv(...):
+              ...
+      - pattern-not-inside: |
+          def freeze_(...):
+              ...
+      - pattern-not-inside: |
+          @torch.inference_mode()
+          def $F(...):
+              ...
