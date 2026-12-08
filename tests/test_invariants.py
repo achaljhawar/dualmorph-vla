@@ -61,9 +61,7 @@ def test_10_ode_sanity():
     pending("10 Euler steps of the true velocity A1 - A0 recover A1 to 1e-6")
 
 
-@todo("Phase 1", "#11 normalization round trip")
-def test_11_normalization_roundtrip():
-    pending("denorm(norm(a)) ~= a; q99 - q01 clamped >= eps; gripper and q01 == q99 handled")
+# #11 (normalization) lives in tests/test_normalize.py.
 
 
 @todo("Phase 2", "#12 param groups and LRs")

@@ -12,7 +12,8 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-_STREAM_IDS = {"franka": 1, "aloha": 2, "diag": 99, "init": 7}
+# "<e>" draws flow noise; "<e>_data" orders that embodiment's training frames.
+_STREAM_IDS = {"franka": 1, "aloha": 2, "franka_data": 11, "aloha_data": 12, "diag": 99, "init": 7}
 TAU_BETA = (1.5, 1.0)
 
 

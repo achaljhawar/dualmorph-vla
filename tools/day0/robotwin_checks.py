@@ -39,6 +39,8 @@ from envs._GLOBAL_CONFIGS import CONFIGS_PATH  # noqa: E402
 # (sm_121) RoboTwin's "oidn" denoiser silently fails and eval frames keep ray-tracing noise.
 # RT_DENOISER=optix|none overrides it without patching RoboTwin.
 DENOISER = os.environ.get("RT_DENOISER")
+# Output-name suffix: denoiser, then RT_TAG (e.g. "replay10") so later runs never overwrite Day-0 reports.
+TAG = "".join("_" + x for x in (DENOISER, os.environ.get("RT_TAG")) if x)
 if DENOISER:
     import sapien  # noqa: E402
 
@@ -106,7 +108,7 @@ def main(task: str, episodes: list[int]) -> None:
         }
         mae["head_pil_decode"] = float(np.abs(sim_head.astype(np.float32) - decode_pil(raw["head"])).mean())
         Image.fromarray(np.concatenate([sim_head, head0], 1)).save(
-            REPORTS / f"day0_robotwin_parity_{task}_ep{k}{'_' + DENOISER if DENOISER else ''}.png"
+            REPORTS / f"day0_robotwin_parity_{task}_ep{k}{TAG}.png"
         )
         state0_err = float(np.abs(np.asarray(obs["joint_action"]["vector"]) - qpos[0]).max())
         t1 = time.time()
@@ -134,7 +136,7 @@ def main(task: str, episodes: list[int]) -> None:
         env.close_env()
         print(json.dumps(out["episodes"][-1]), flush=True)
     REPORTS.mkdir(exist_ok=True)
-    (REPORTS / f"day0_robotwin_{task}{'_' + DENOISER if DENOISER else ''}.json").write_text(json.dumps(out, indent=2))
+    (REPORTS / f"day0_robotwin_{task}{TAG}.json").write_text(json.dumps(out, indent=2))
 
 
 if __name__ == "__main__":

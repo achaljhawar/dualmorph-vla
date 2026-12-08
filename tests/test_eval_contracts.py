@@ -33,3 +33,13 @@ def test_rollout_saved_and_replayable():
 @todo("Phase 1", "re-evaluation determinism")
 def test_reeval_same_success_count():
     pending("same checkpoint + same seeds gives an identical success count")
+
+
+@pytest.mark.slow
+@todo("Phase 2", "render-gap interaction check (01a §6, pre-registered 2026-12-09)")
+def test_render_gap_penalty_computed_on_spark_rerendered_heldout_frames():
+    # Day 0: after OptiX, Spark wrist renders still differ from RoboTwin dataset frames (MAE ~3.5).
+    pending(
+        "open-loop error on dataset vs Spark-rendered frames of replay-successful held-out episodes; "
+        "same K=8 noise draws; G = difference, logged per checkpoint"
+    )

@@ -16,7 +16,7 @@ checkpoint-specific gap noted below.
 ## LIBERO (`tools/day0/libero_checks.py` → `day0_libero.json`)
 - **Control frequency:** one dataset frame is one 20 Hz env step, though `info.json` says `fps: 10`. Data/sim gain ratio is 0.87–1.08 over 8 episodes from all 4 suites; 10 Hz would give about 2. So H_franka = 16.
 - **Orientation:** dataset images = sim render rotated 180°, RGB, for both cameras. Agentview MAE 7.2–8.7 for rot180 vs ≥ 17.7 for the next-best transform (Spatial, Goal, Long).
-- **LIBERO-Object appearance gap:** same layout, but dataset frames are clearly brighter (floor and walls) than the eval render. MAE is about 40 and the transforms barely separate. This is a property of the public data and identical for every condition, so it is recorded, not corrected.
+- **LIBERO-Object appearance gap:** same layout, but dataset frames are clearly brighter (floor and walls) than the eval render. MAE is about 40 and the transforms barely separate. Object is training data only; closed-loop success is measured on Long and Goal, whose renders match, so the gap never enters a success estimate. Recorded, not corrected.
 - **Interface:** state 8D, action 7D. The gripper action is exactly ±1.
 - MAEs are against `init_states[0]`, not each episode's own (unrecorded) initial state, so object positions differ. That is an upper bound on render error.
 
@@ -63,7 +63,7 @@ Also verified:
 | rotate_qrcode | 68 | 0.83 | 18/20 | 1.08 | 2/2 | 0.81 | 3.46 | keep |
 | handover_block | 45 | 0.88 | 19/20 | 1.08 | 2/2 | 0.99 | 3.87 | keep |
 | click_bell | 44 | 1.00 | 20/20 | 1.00 | 2/2 | 0.64 | 3.45 | keep |
-| beat_block_hammer | 43 | 0.74 | 18/20 | 1.22 | 1/2 | 0.81 | 3.48 | keep (replay drift, expert fine) |
+| beat_block_hammer | 43 | 0.74 | 18/20 | 1.22 | 1/2 (7/10 later) | 0.81 | 3.48 | keep (replay drift, expert fine) |
 | stack_blocks_two | 42 | 1.00 | 19/20 | 0.95 | 2/2 | 0.85 | 3.62 | keep |
 | place_can_basket | 41 | 0.74 | 15/20 | 1.01 | 2/2 | 1.57 | 3.87 | keep |
 | open_microwave | 80 | 0.67 | 20/20 | 1.49 | 2/2 | 0.88 | 3.71 | keep |
@@ -76,6 +76,18 @@ Also verified:
 replay. `stack_bowls_three` → `place_empty_cup`. The tie at distance 23 was resolved by feasibility, so
 the agreed tie-break (keep the set mean nearest 60%) was not needed. New set: 16 tasks, Pi0-Easy
 mean 55.9%, 179,883 frames. Pinned as `ROBOTWIN_TASKS`.
+
+## RoboTwin conversion replay, 10 episodes per task (2026-12-09, `tools/day0/robotwin_replay10.sh`)
+Episodes 0–9 of each of the 16 tasks, recorded qpos replayed through `take_action` on the Spark with OptiX
+(`reports/day0_robotwin_<task>_optix_replay10.json`).
+
+- **Replay success: 152/160 (95%).** 14 tasks are at 9/10 or 10/10.
+  - `beat_block_hammer` 7/10 (fails ep 0, 2, 7) and `place_can_basket` 7/10 (fails ep 5, 8, 9).
+  - `put_bottles_dustbin` 9/10 (ep 7), `put_object_cabinet` 9/10 (ep 8).
+- **Initial state:** error 0.0 on all 160 episodes, so divergence comes from contact physics during the rollout, not from scene setup.
+- **Kept all 16.** Both 7/10 tasks have Spark expert ratios ≥ 1.0 (18/20 and 15/20), and eval seeds are expert-filtered on the Spark, so every eval episode is solvable under Spark physics. Open-loop drift caps how far x86 demos transfer as-is; it is identical across conditions. The x86 replay rate of the same demos is unknown, so 95% has no reference.
+- **Render parity over 160 episodes:** head MAE median 0.87, max 1.70. Wrist median 3.48, p95 3.98, max 5.18. A few wrist frames (pick_dual_bottles, put_bottles_dustbin) exceed the 4.5 tolerance pinned from 2 episodes; the Phase-1 parity test must define its statistic (per-frame max vs. median) before it is written.
+- The remaining wrist gap is handled by the pre-registered render-gap interaction check (01a §6) on replay-successful held-out episodes.
 
 ## Consequences for the plan
 - Our evaluators: LIBERO renders at 256 and applies rot180. RoboTwin uses OptiX and the RoboTwin codec. Both run the frame-0 parity check (`tests/test_eval_contracts.py`).

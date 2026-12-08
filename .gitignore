@@ -48,3 +48,6 @@ reports/robotwin_tmp/
 *.swp
 .vscode/
 .idea/
+
+# 10-episode replay frames (JSONs hold the numbers)
+reports/day0_robotwin_parity_*_replay10.png
