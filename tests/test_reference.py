@@ -27,9 +27,24 @@ def test_euler_sampler_matches_lerobot():
 
 
 @pytest.mark.slow
-@todo("Phase 1", "harness parity: released SmolVLA LIBERO ckpt through our evaluator")
+@pytest.mark.timeout(5400)
 def test_harness_parity_smolvla_libero():
-    pending("reproduce published success within CI (Day 0: lerobot-eval gave 79% on Spatial vs ~90% published)")
+    """lerobot/smolvla_libero through OUR evaluator matches lerobot-eval on the same initial states.
+
+    Day 0, lerobot-eval at 256x256, LIBERO-Spatial, init states 0-9 per task: 85/100. Criterion fixed
+    before this test first ran (2026-12-09): ours within +-10 points (about 2 SE of the difference).
+    """
+    if not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    from dualmorph.eval.libero import rollout
+    from dualmorph.eval.reference import LeRobotSmolVLA
+
+    policy = LeRobotSmolVLA()
+    wins = [[rollout(policy, "libero_spatial", t, init_state_id=i).success for i in range(10)] for t in range(10)]
+
+    per_task = [sum(w) for w in wins]
+    print("per task", per_task)
+    assert abs(sum(per_task) - 85) <= 10, per_task
 
 
 def _real_frames() -> list[np.ndarray]:
