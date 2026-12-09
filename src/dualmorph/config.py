@@ -76,6 +76,17 @@ EMBODIMENTS: Final[dict[str, EmbodimentSpec]] = {
 }
 H_MAX: Final = max(s.horizon for s in EMBODIMENTS.values())
 
+# 01a §3 (fixed 2026-12-09): the expert reads the first 16 of SmolVLM2's 32 text layers.
+N_VLM_LAYERS: Final = 16
+MAX_INSTRUCTION_TOKENS: Final = 48  # SmolVLA's tokenizer_max_length
+
+_REPO = Path(__file__).resolve().parents[2]
+DATA_ROOTS: Final = {"franka": _REPO / "data/libero_hfvla", "aloha": _REPO / "data/robotwin/extracted"}
+FEATURE_ROOT: Final = _REPO / "data/features"
+# Training-split frames per embodiment (held-out episodes excluded). Pinned so --dry-run can check
+# stratification without reading the data; tests/test_data_contracts.py checks them against TrainingSet.
+N_TRAIN_FRAMES: Final = {"franka": 256177, "aloha": 167800}
+
 # RoboTwin task set (01a §3): the 16 tasks closest to 60% Pi0-Easy (RoboTwin 2.0, Table 10), after
 # the 2026-12-09 Spark-feasibility amendment (expert rate on the Spark >= 0.75x x86, replay works).
 ROBOTWIN_TASKS: Final = (
@@ -117,6 +128,8 @@ class OptimConfig(_Frozen):
     warmup_frac: float = Field(default=0.05, ge=0, lt=1)
     clip_norm: float = Field(default=1.0, gt=0)  # applied per param group
     weight_decay: float = Field(default=0.0, ge=0)
+    # cosine anneals to 0 by the last step; only the overfit test uses it (production is warmup + constant).
+    schedule: Literal["constant", "cosine"] = "constant"
 
 
 class TrainConfig(_Frozen):
@@ -130,10 +143,15 @@ class TrainConfig(_Frozen):
     expert_first_frac: float | None = None
     ef_ramp_steps: int = Field(default=500, ge=0)
     diag_every: int = Field(default=200, gt=0)
+    checkpoints: tuple[int, ...] = ()  # extra save steps (the final step is always saved)
     optim: OptimConfig = OptimConfig()
+    # torch.compile the loss on CUDA (1.68x per step on the GB10, 2026-12-09); CPU runs stay eager.
+    compile: bool = True
 
     @model_validator(mode="after")
     def _check(self) -> TrainConfig:
+        if any(not 0 < c < self.steps for c in self.checkpoints):
+            raise ValueError("checkpoints must lie strictly between 0 and steps")
         if len(set(self.embodiments)) != len(self.embodiments):
             raise ValueError("embodiments must be unique")
         if self.topology == "specialist":

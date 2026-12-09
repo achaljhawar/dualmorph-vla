@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import numpy as np
 
@@ -15,6 +15,7 @@ class Obs:
     instruction: str
 
 
+@runtime_checkable  # the test suite runs beartype over dualmorph, which isinstance-checks it
 class Policy(Protocol):
     def reset(self, seed: int) -> None:
         """Start an episode; seed is the evaluator's per-episode seed (episode_seed)."""

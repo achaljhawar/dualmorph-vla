@@ -12,9 +12,25 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 
-# "<e>" draws flow noise; "<e>_data" orders that embodiment's training frames.
-_STREAM_IDS = {"franka": 1, "aloha": 2, "franka_data": 11, "aloha_data": 12, "diag": 99, "init": 7}
+# "<e>" draws flow noise; "<e>_data" orders that embodiment's training frames; "<e>_init" initialises
+# that embodiment's expert modules; "init" initialises shared expert modules (U-shared trunk).
+# "<e>_diag" orders the H4 diagnostic batches and "diag" draws their flow noise (01 §7.6).
+_STREAM_IDS = {
+    "franka": 1,
+    "aloha": 2,
+    "franka_data": 11,
+    "aloha_data": 12,
+    "franka_init": 21,
+    "aloha_init": 22,
+    "franka_diag": 31,
+    "aloha_diag": 32,
+    "diag": 99,
+    "init": 7,
+}
+# pi0 / SmolVLA: t ~ 0.999 * Beta(1.5, 1) + 0.001 with noise at t = 1, which weights the noisy end.
+# We put noise at tau = 0, so tau = 1 - t (checked against LeRobot in tests/test_reference.py).
 TAU_BETA = (1.5, 1.0)
+TAU_SCALE, TAU_OFFSET = 0.999, 0.001
 
 
 @dataclass
@@ -36,7 +52,8 @@ def make_streams(seed: int, names: tuple[str, ...]) -> dict[str, Stream]:
 
 
 def sample_flow_noise(stream: Stream, batch: int, horizon: int, dim: int) -> tuple[torch.Tensor, torch.Tensor]:
-    """A_0 ~ N(0, I) of shape (batch, horizon, dim) and tau ~ Beta(1.5, 1.0) of shape (batch,), on CPU."""
+    """A_0 ~ N(0, I) of shape (batch, horizon, dim) and tau = 1 - (0.999 Beta(1.5, 1) + 0.001), on CPU."""
     a0 = torch.randn((batch, horizon, dim), generator=stream.torch)
-    tau = torch.from_numpy(stream.np.beta(*TAU_BETA, size=batch)).float()
+    t = stream.np.beta(*TAU_BETA, size=batch) * TAU_SCALE + TAU_OFFSET
+    tau = torch.from_numpy(1.0 - t).float()
     return a0, tau

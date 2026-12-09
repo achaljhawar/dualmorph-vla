@@ -1,0 +1,91 @@
+{
+  "horizon": 13,
+  "tasks": {
+    "move_can_pot": {
+      "steps": 400,
+      "seconds": 32.11,
+      "success": false
+    },
+    "press_stapler": {
+      "steps": 400,
+      "seconds": 20.18,
+      "success": false
+    },
+    "click_alarmclock": {
+      "steps": 400,
+      "seconds": 19.09,
+      "success": false
+    },
+    "pick_dual_bottles": {
+      "steps": 400,
+      "seconds": 16.27,
+      "success": false
+    },
+    "put_bottles_dustbin": {
+      "steps": 1700,
+      "seconds": 49.05,
+      "success": false
+    },
+    "place_empty_cup": {
+      "steps": 500,
+      "seconds": 22.04,
+      "success": false
+    },
+    "move_playingcard_away": {
+      "steps": 400,
+      "seconds": 19.5,
+      "success": false
+    },
+    "put_object_cabinet": {
+      "steps": 700,
+      "seconds": 27.85,
+      "success": false
+    },
+    "rotate_qrcode": {
+      "steps": 400,
+      "seconds": 19.56,
+      "success": false
+    },
+    "handover_block": {
+      "steps": 800,
+      "seconds": 28.7,
+      "success": false
+    },
+    "click_bell": {
+      "steps": 400,
+      "seconds": 19.42,
+      "success": false
+    },
+    "beat_block_hammer": {
+      "steps": 400,
+      "seconds": 15.63,
+      "success": false
+    },
+    "stack_blocks_two": {
+      "steps": 800,
+      "seconds": 23.51,
+      "success": false
+    },
+    "place_can_basket": {
+      "steps": 700,
+      "seconds": 32.11,
+      "success": false
+    },
+    "open_microwave": {
+      "steps": 1500,
+      "seconds": 42.84,
+      "success": false
+    },
+    "place_burger_fries": {
+      "steps": 500,
+      "seconds": 23.76,
+      "success": false
+    }
+  },
+  "policy_s_per_chunk": 0.06209921419998864,
+  "summary": {
+    "sim_s_per_step": 0.03957884615384615,
+    "worst_case_s_per_episode": 28.850616714436928,
+    "worst_case_gpu_h_per_checkpoint_16x50": 6.411248158763762
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "task": "beat_block_hammer",
+  "seed": 100000,
+  "cams_full": [
+    "left_camera",
+    "right_camera",
+    "head_camera",
+    "front_camera"
+  ],
+  "cams_drop": [
+    "left_camera",
+    "right_camera",
+    "head_camera"
+  ],
+  "get_obs_ms_full": 88.5,
+  "get_obs_ms_drop": 63.8,
+  "full_vs_full_identical": true,
+  "full_vs_full_mae": {
+    "head_camera": 0.0,
+    "left_camera": 0.0,
+    "right_camera": 0.0
+  },
+  "full_vs_drop_identical": true,
+  "full_vs_drop_mae": {
+    "head_camera": 0.0,
+    "left_camera": 0.0,
+    "right_camera": 0.0
+  }
+}

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from dualmorph.config import RENDER_PARITY_MAE, ROBOTWIN_TASKS, TrainConfig, assert_matched_design
+from dualmorph.config import N_TRAIN_FRAMES, RENDER_PARITY_MAE, ROBOTWIN_TASKS, TrainConfig, assert_matched_design
 from dualmorph.data.episodes import list_episodes, read_episode
 from dualmorph.data.images import decode_frame
 from dualmorph.data.loaders import TrainingSet
@@ -141,3 +141,12 @@ def test_every_libero_episode_reads_back_complete():
     got = {e: len(read_episode("franka", root, task, e).actions) for task, eps in listed.items() for e in eps}
 
     assert len(listed) == 40 and got == lengths  # 40 tasks, 1,693 episodes (01a §3)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("embodiment", ["franka", "aloha"])
+def test_training_split_frame_count_is_pinned(embodiment):
+    # --dry-run checks stratification and the epoch math against N_TRAIN_FRAMES without reading the data.
+    from dualmorph.config import DATA_ROOTS
+
+    assert len(TrainingSet(embodiment, DATA_ROOTS[embodiment])) == N_TRAIN_FRAMES[embodiment]

@@ -6,24 +6,60 @@ import numpy as np
 import pytest
 import torch
 
-from tests._todo import pending, todo
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@todo("Phase 2", "flow-matching loss matches LeRobot SmolVLA on identical tensors")
+# LeRobot SmolVLA puts noise at t = 1 (NOISE_AT_ONE); we put it at tau = 0. So tau = 1 - t and our
+# velocity (A_1 - A_0) is the negative of LeRobot's (noise - actions).
+
+
 def test_flow_loss_matches_lerobot():
-    pending("flow loss")
+    import torch.nn.functional as F
+    from lerobot.policies.common.flow_matching import FlowConvention, make_flow_matching_inputs
+
+    from dualmorph.models.flow import fm_loss, interpolate
+
+    g = torch.Generator().manual_seed(0)
+    actions, noise, v_lerobot = (torch.randn(8, 16, 14, generator=g) for _ in range(3))
+    t = torch.rand(8, generator=g)
+    x_t, u_t, _ = make_flow_matching_inputs(actions, noise, t, convention=FlowConvention.NOISE_AT_ONE)
+
+    torch.testing.assert_close(interpolate(noise, actions, 1 - t), x_t)
+    want = F.mse_loss(u_t, v_lerobot, reduction="none").mean(dim=(1, 2))
+    full = torch.ones(8, 16, dtype=torch.bool)
+    torch.testing.assert_close(fm_loss(-v_lerobot, noise, actions, full), want)
 
 
-@todo("Phase 2", "tau sampler matches LeRobot SmolVLA")
 def test_tau_sampler_matches_lerobot():
-    pending("tau sampler")
+    # Same distribution as SmolVLA's t ~ 0.999 * Beta(1.5, 1) + 0.001 after mapping tau = 1 - t:
+    # both weight the noisy end of the path more (pi0, Sec. 3).
+    from lerobot.policies.common.flow_matching import sample_time_beta
+
+    from dualmorph.rng import make_stream, sample_flow_noise
+
+    n = 200_000
+    torch.manual_seed(0)  # LeRobot draws from the global RNG
+    t = sample_time_beta(n, "cpu", alpha=1.5, beta=1.0, scale=0.999, offset=0.001).double()
+    _, tau = sample_flow_noise(make_stream(0, "franka"), n, 1, 1)
+    ours, ref = torch.sort(tau.double()).values, torch.sort(1 - t).values
+    assert float((ours - ref).abs().max()) < 0.01  # quantile functions agree (n = 200k)
+    assert float(tau.min()) >= 0.0 and float(tau.max()) <= 0.999
 
 
-@todo("Phase 2", "Euler sampler matches LeRobot SmolVLA")
 def test_euler_sampler_matches_lerobot():
-    pending("euler sampler")
+    from lerobot.policies.common.flow_matching import FlowConvention, euler_integrate
+
+    from dualmorph.models.flow import euler
+
+    g = torch.Generator().manual_seed(0)
+    noise, w = torch.randn(4, 16, 14, generator=g), torch.randn(14, 14, generator=g)
+
+    def v_lerobot(x, t):  # a nonlinear, time-dependent field, so the time grid matters
+        return torch.tanh(x @ w) * t[:, None, None] + 0.3 * x
+
+    want = euler_integrate(v_lerobot, noise, 10, convention=FlowConvention.NOISE_AT_ONE)
+    got = euler(lambda a, tau: -v_lerobot(a, 1 - tau), noise, steps=10)
+    torch.testing.assert_close(got, want)
 
 
 @pytest.mark.slow

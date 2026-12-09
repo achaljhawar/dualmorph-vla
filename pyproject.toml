@@ -8,6 +8,7 @@ dependencies = [
   "lerobot[smolvla,libero]==0.7.0",
   "h5py>=3.16.0",
   "pydantic>=2.14.4",
+  "trackio>=0.46.0",
 ]
 
 [tool.uv.sources]
@@ -46,6 +47,7 @@ extend-exclude = ["third_party", "envs", "data", "wheels", "tools/semgrep"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "NPY"]
+ignore = ["F722"]  # jaxtyping shape strings ("b h d") are not Python expressions
 
 [tool.pyright]
 include = ["src", "tests"]
@@ -57,5 +59,5 @@ venv = ".venv"
 testpaths = ["tests"]
 markers = ["slow: needs simulators, GPU or full data; excluded from preflight"]
 timeout = 120
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --jaxtyping-packages=dualmorph,beartype.beartype"  # beartype on in tests (01 §7)
 xfail_strict = true

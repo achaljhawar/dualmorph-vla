@@ -33,3 +33,12 @@ def test_orders_differ_across_seeds_and_embodiments():
     b = next(paired_batches({"franka": 1000}, seed=1))
     assert not np.array_equal(a["franka"], a["aloha"])
     assert not np.array_equal(a["franka"], b["franka"])
+
+
+def test_diagnostic_order_is_a_separate_stream():
+    # 01 §7.6: H4 probes draw from their own iterator, so the training order never depends on them.
+    train = list(islice(paired_batches(FRAMES, seed=0), 5))
+    diag = list(islice(paired_batches(FRAMES, seed=0, stream="diag"), 5))
+    for e in FRAMES:
+        assert not np.array_equal(np.concatenate([t[e] for t in train]), np.concatenate([d[e] for d in diag]))
+    assert {e: len(i) for e, i in diag[0].items()} == {"franka": 32, "aloha": 32}
