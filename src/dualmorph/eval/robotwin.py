@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing as mp
 import os
+import queue
 import subprocess
 import tempfile
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from multiprocessing.connection import Listener
+from multiprocessing.queues import Queue
 from pathlib import Path
 
 import numpy as np
@@ -132,3 +136,42 @@ def rollout(policy: Policy, sim: RoboTwinSim, task: str, k: int) -> Rollout:
 
 def replay(sim: RoboTwinSim, r: Rollout) -> Rollout:
     return _run(sim, r.task, r.k, r.seed, r.instruction, lambda _, t: r.actions[t:])
+
+
+def _worker(make_policy: Callable[[], Policy], jobs: list[tuple[int, tuple[str, int]]], out: Queue) -> None:
+    policy = make_policy()
+    with RoboTwinSim() as sim:
+        for i, (task, k) in jobs:
+            out.put((i, rollout(policy, sim, task, k)))
+
+
+def evaluate(make_policy: Callable[[], Policy], episodes: Sequence[tuple[str, int]], workers: int = 1) -> list[Rollout]:
+    """Roll out (task, k) episodes of the frozen eval lists over `workers` simulator processes, each with
+    its own policy from make_policy (picklable; workers are spawned). Episodes never share a policy call
+    and each is seeded by policy.reset, so the rollouts do not depend on the worker count. Results come
+    back in the order of `episodes`. Parallel sims time-share the GPU renderer (~2.4x at 4-8, Day 2)."""
+    jobs = list(enumerate(episodes))
+    if workers == 1:
+        policy = make_policy()
+        with RoboTwinSim() as sim:
+            return [rollout(policy, sim, task, k) for _, (task, k) in jobs]
+    ctx = mp.get_context("spawn")
+    out = ctx.Queue()
+    procs = [ctx.Process(target=_worker, args=(make_policy, jobs[w::workers], out)) for w in range(workers)]
+    for proc in procs:
+        proc.start()
+    results: dict[int, Rollout] = {}
+    try:
+        while len(results) < len(jobs):
+            try:
+                i, r = out.get(timeout=10)
+                results[i] = r
+            except queue.Empty:
+                if any(proc.exitcode not in (None, 0) for proc in procs):
+                    raise RuntimeError("an eval worker died; see its simulator log") from None
+    finally:
+        for proc in procs:
+            proc.join(timeout=120)
+            if proc.is_alive():
+                proc.terminate()
+    return [results[i] for i in range(len(jobs))]

@@ -1,0 +1,55 @@
+"""Frame -> model-input collation shared by the training and held-out sets (one code path, so both
+see identical normalization, padding, view masks and instruction phrasing)."""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Sequence
+
+import numpy as np
+import torch
+
+from dualmorph.config import EMBODIMENTS, H_MAX
+from dualmorph.data.chunks import make_chunk
+from dualmorph.data.episodes import Episode
+from dualmorph.data.features import FeatureCache
+from dualmorph.data.normalize import QuantileStats, encode
+
+V_MAX = max(e.n_views for e in EMBODIMENTS.values())  # view slots per sample; unused slots are masked
+
+
+def phrasing(ep: Episode, t: int) -> str:
+    """Seed-free and condition-free: a hash of (task, episode, frame) picks one of the seen phrasings."""
+    h = int(hashlib.sha256(f"{ep.task}/{ep.episode_id}/{t}".encode()).hexdigest(), 16)
+    return ep.instructions[h % len(ep.instructions)]
+
+
+def frame_batch(
+    embodiment: str,
+    frames: Sequence[tuple[Episode, int]],
+    state_stats: QuantileStats,
+    action_stats: QuantileStats,
+    features: FeatureCache | None = None,
+) -> dict:
+    state, actions, time_mask, instruction = [], [], [], []
+    for ep, t in frames:
+        chunk, mask = make_chunk(ep.actions, t, embodiment)
+        # normalize first, then zero the padding: encode(0) is not 0
+        actions.append(np.where(mask[:, None], encode(chunk, action_stats), 0.0))
+        state.append(encode(ep.state[t], state_stats))
+        time_mask.append(mask)
+        instruction.append(phrasing(ep, t))
+    n = len(frames)
+    out = {
+        "state": np.stack(state).astype(np.float32),
+        "actions": np.stack(actions).astype(np.float32).reshape(n, H_MAX, -1),
+        "time_mask": np.stack(time_mask),
+        "instruction": instruction,
+        "view_mask": np.tile(np.arange(V_MAX) < EMBODIMENTS[embodiment].n_views, (n, 1)),
+    }
+    if features is not None:
+        out["features"] = torch.zeros((n, V_MAX, 64, 960), dtype=torch.bfloat16)
+        for row, (ep, t) in enumerate(frames):
+            f = features.get(ep.task, ep.episode_id, t)
+            out["features"][row, : len(f)] = f
+    return out

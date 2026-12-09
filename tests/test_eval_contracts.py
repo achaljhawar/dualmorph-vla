@@ -4,9 +4,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 
 from dualmorph.config import EMBODIMENTS
-from tests._todo import pending, todo
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -85,6 +85,23 @@ def test_robotwin_rollout_saved_and_replayable(tmp_path):
 
     assert len(r.actions) > 0
     assert (again.success, again.final_state_digest) == (r.success, r.final_state_digest)
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(2400)
+def test_parallel_robotwin_eval_matches_serial():
+    """Seam H (01 §7.7): workers change only wall-clock. One policy per worker and per-episode seeding,
+    so any worker count gives byte-identical rollouts, returned in the order asked."""
+    from dualmorph.eval.robotwin import evaluate
+
+    _needs_robotwin()
+    episodes = [("click_alarmclock", 0), ("click_alarmclock", 1), ("click_bell", 0), ("click_bell", 1)]
+    serial = evaluate(_Jitter, episodes, workers=1)
+    parallel = evaluate(_Jitter, episodes, workers=2)
+    assert [(r.task, r.k) for r in parallel] == episodes
+    for a, b in zip(serial, parallel, strict=True):
+        np.testing.assert_array_equal(a.actions, b.actions)
+        assert (a.success, a.final_state_digest) == (b.success, b.final_state_digest)
 
 
 class _FirstObs:
@@ -182,10 +199,71 @@ def test_reeval_same_success_count():
 
 
 @pytest.mark.slow
-@todo("Phase 2", "render-gap interaction check (01a §6, pre-registered 2026-12-09)")
+@pytest.mark.timeout(1200)
+def test_heldout_episode_rerenders_on_the_spark_frame_for_frame():
+    """Seam G (01a §6): replaying a held-out episode's recorded qpos on the Spark yields the frames a
+    policy sees at eval time, one per dataset frame, up to the end of the episode or its success."""
+    from dualmorph.data.episodes import ROBOTWIN_SETTING, list_episodes, read_episode
+    from dualmorph.data.images import decode_frame
+    from dualmorph.data.splits import split_episodes
+    from dualmorph.eval.render_gap import rerender
+    from dualmorph.eval.robotwin import RoboTwinSim
+
+    _needs_robotwin()
+    data = ROOT / "data/robotwin/extracted"
+    heldout = split_episodes(list_episodes("aloha", data)).heldout
+    # Day 0: ~70% of recorded demos replay to success, so 01a §6 keeps only those; use the first one.
+    with RoboTwinSim() as sim:
+        for task, episode_id in ((t, e) for t in sorted(heldout) for e in heldout[t]):
+            seeds = [int(s) for s in (data / task / ROBOTWIN_SETTING / "seed.txt").read_text().split()]
+            ep = read_episode("aloha", data, task, episode_id)
+            r = rerender(sim, task, episode_id, seeds[int(episode_id.removeprefix("episode"))], ep.actions)
+            if r.success:
+                break
+    assert r.success
+    n = len(r.frames)
+    assert 1 < n <= len(ep.actions) and r.frames.shape[1:] == (3, 240, 320, 3) and r.frames.dtype == np.uint8
+    cams = EMBODIMENTS["aloha"].camera_keys
+    data_frames = np.stack([[decode_frame(ep.frames[c][t], "aloha") for c in cams] for t in range(n)])
+    aligned = np.abs(r.frames.astype(np.float32) - data_frames).mean()
+    shifted = np.abs(r.frames[1:].astype(np.float32) - data_frames[:-1]).mean()
+    assert aligned < shifted  # frame t of the replay is dataset frame t, not t +/- 1
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(1800)
 def test_render_gap_penalty_computed_on_spark_rerendered_heldout_frames():
-    # Day 0: after OptiX, Spark wrist renders still differ from RoboTwin dataset frames (MAE ~3.5).
-    pending(
-        "open-loop error on dataset vs Spark-rendered frames of replay-successful held-out episodes; "
-        "same K=8 noise draws; G = difference, logged per checkpoint"
-    )
+    """01a §6 (pre-registered 2026-12-09): G = open-loop error on Spark re-renders of replay-successful
+    held-out episodes minus on their dataset frames, same K = 8 draws per frame. Day 0: after OptiX,
+    Spark wrist renders still differ from the dataset frames (MAE ~3.5), so G need not be 0."""
+    import json
+
+    from dualmorph.config import DATA_ROOTS, FEATURE_ROOT, SPARK_FEATURE_ROOT, TrainConfig
+    from dualmorph.data.features import FeatureCache
+    from dualmorph.data.heldout import HeldOutSet
+    from dualmorph.data.loaders import TrainingSet
+    from dualmorph.eval.render_gap import render_gap_penalty
+    from dualmorph.models.vision import feature_key
+    from dualmorph.train import load_policy, load_tokenizer, to_step_batch
+
+    replays = SPARK_FEATURE_ROOT / "aloha" / "replays.json"
+    if not replays.exists():
+        pytest.skip("run tools/build_spark_heldout_cache.py first")
+    done = json.loads(replays.read_text())
+    ok = {k: v["frames"] for k, v in done.items() if v["success"]}
+    assert ok, "no held-out episode replays to success on the Spark"
+    first = sorted(ok)[0]
+    ts = TrainingSet("aloha", DATA_ROOTS["aloha"])
+    hs = HeldOutSet("aloha", DATA_ROOTS["aloha"], ts.state_stats, ts.action_stats, frames={first: ok[first]})
+    assert len(hs) == ok[first]
+    idx = np.arange(min(len(hs), 32))
+    tok = load_tokenizer()
+    dataset = to_step_batch(hs.batch(idx, FeatureCache(FEATURE_ROOT, "aloha", feature_key())), tok, "cuda")
+    spark = to_step_batch(hs.batch(idx, FeatureCache(SPARK_FEATURE_ROOT, "aloha", feature_key())), tok, "cuda")
+    assert not torch.equal(dataset.prefix.features, spark.prefix.features)  # really re-rendered
+    cfg = TrainConfig(name="g", routing="coupled", topology="specialist", embodiments=("aloha",), seed=0, steps=1)
+    policy = load_policy(cfg, "cuda")
+    keys = [hs.keys[i] for i in idx]
+    assert render_gap_penalty(policy, "aloha", dataset, dataset, keys) == 0.0
+    g = render_gap_penalty(policy, "aloha", dataset, spark, keys)
+    assert np.isfinite(g)

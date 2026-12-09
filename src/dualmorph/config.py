@@ -83,6 +83,8 @@ MAX_INSTRUCTION_TOKENS: Final = 48  # SmolVLA's tokenizer_max_length
 _REPO = Path(__file__).resolve().parents[2]
 DATA_ROOTS: Final = {"franka": _REPO / "data/libero_hfvla", "aloha": _REPO / "data/robotwin/extracted"}
 FEATURE_ROOT: Final = _REPO / "data/features"
+# Spark re-renders of the held-out RoboTwin episodes, for the render-gap check (01a §6).
+SPARK_FEATURE_ROOT: Final = _REPO / "data/features_spark"
 # Training-split frames per embodiment (held-out episodes excluded). Pinned so --dry-run can check
 # stratification without reading the data; tests/test_data_contracts.py checks them against TrainingSet.
 N_TRAIN_FRAMES: Final = {"franka": 256177, "aloha": 167800}

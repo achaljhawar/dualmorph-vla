@@ -7,6 +7,8 @@ Diagnostics get their own stream so they never advance the training streams (01 
 
 from __future__ import annotations
 
+import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -15,6 +17,7 @@ import torch
 # "<e>" draws flow noise; "<e>_data" orders that embodiment's training frames; "<e>_init" initialises
 # that embodiment's expert modules; "init" initialises shared expert modules (U-shared trunk).
 # "<e>_diag" orders the H4 diagnostic batches and "diag" draws their flow noise (01 §7.6).
+# "openloop" draws the K fixed noise draws of the open-loop error, one per (draw, frame) (01a §5-§6).
 _STREAM_IDS = {
     "franka": 1,
     "aloha": 2,
@@ -25,6 +28,7 @@ _STREAM_IDS = {
     "franka_diag": 31,
     "aloha_diag": 32,
     "diag": 99,
+    "openloop": 41,
     "init": 7,
 }
 # pi0 / SmolVLA: t ~ 0.999 * Beta(1.5, 1) + 0.001 with noise at t = 1, which weights the noisy end.
@@ -57,3 +61,17 @@ def sample_flow_noise(stream: Stream, batch: int, horizon: int, dim: int) -> tup
     t = stream.np.beta(*TAU_BETA, size=batch) * TAU_SCALE + TAU_OFFSET
     tau = torch.from_numpy(1.0 - t).float()
     return a0, tau
+
+
+def openloop_noise(seed: int, draw: int, frame_keys: Sequence[str], horizon: int, dim: int) -> torch.Tensor:
+    """A_0 of shape (len(frame_keys), horizon, dim), on CPU. Each frame's draw is keyed by its own ID
+    ("<task>/<episode>/<t>"), so it is the same whatever batch or order the frame comes in, and the
+    same for dataset and Spark renders of that frame."""
+    rows = []
+    for key in frame_keys:
+        h = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "little")
+        ss = np.random.SeedSequence([seed, _STREAM_IDS["openloop"], draw, h])
+        g = torch.Generator(device="cpu")
+        g.manual_seed(int(ss.generate_state(1, dtype=np.uint64)[0] & ((1 << 63) - 1)))
+        rows.append(torch.randn((horizon, dim), generator=g))
+    return torch.stack(rows)
