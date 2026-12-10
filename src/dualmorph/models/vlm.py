@@ -1,20 +1,61 @@
 """The VLM side of the policy: SmolVLM2's text layers run as our own loop, exposing per-layer K/V.
 
-Only the first `n_layers` layers are kept (01a §3: 16 of 32). The expert reads each layer's K/V,
-so the last kept layer needs only its K/V projections; its attention output and MLP are skipped.
+Only the first `n_layers` layers are kept (01a §3: 16 of 32). Q/K/V and Gate/Up linear projections
+are horizontally fused (exact linear equivalence, fewer GEMM launches). The last kept layer stores
+only its input norm and fused K/V projection (its Q, attention output and MLP are never reached).
 """
 
 from __future__ import annotations
 
+import copy
 from typing import cast
 
+import torch
 import torch.nn.functional as F
 from jaxtyping import Bool, Float, Int
 from torch import Tensor, nn
 from transformers import LlamaConfig, LlamaModel
-from transformers.models.llama.modeling_llama import LlamaDecoderLayer, apply_rotary_pos_emb
+from transformers.models.llama.modeling_llama import LlamaDecoderLayer, apply_rotary_pos_emb, rotate_half
 
 KV = tuple[Float[Tensor, "b kv_heads p head_dim"], Float[Tensor, "b kv_heads p head_dim"]]
+
+
+@torch.inference_mode()
+def _cat_weights(projs: tuple[nn.Linear, ...]) -> Tensor:
+    return torch.cat([p.weight for p in projs], dim=0)
+
+
+def _fused_linear(projs: tuple[nn.Linear, ...]) -> nn.Linear:
+    w = _cat_weights(projs).clone()  # normal tensor outside inference_mode -> trainable leaf Parameter
+    lin = nn.Linear(w.shape[1], w.shape[0], bias=False, dtype=w.dtype, device=w.device)
+    lin.weight = nn.Parameter(w)
+    return lin
+
+
+class _FusedVLMLayer(nn.Module):
+    """Exact horizontal fusion of a LlamaDecoderLayer (QKV + Gate/Up; KV-only on the last layer)."""
+
+    def __init__(self, layer: LlamaDecoderLayer, *, is_last: bool) -> None:
+        super().__init__()
+        attn = layer.self_attn
+        q_proj = cast(nn.Linear, attn.q_proj)
+        k_proj = cast(nn.Linear, attn.k_proj)
+        v_proj = cast(nn.Linear, attn.v_proj)
+        self.is_last = is_last
+        self.q_dim = q_proj.out_features
+        self.kv_dim = k_proj.out_features
+        self.scaling = float(attn.scaling)
+        self.input_layernorm = copy.deepcopy(layer.input_layernorm)
+        if is_last:
+            self.kv_proj = _fused_linear((k_proj, v_proj))
+        else:
+            self.qkv_proj = _fused_linear((q_proj, k_proj, v_proj))
+            self.o_proj = copy.deepcopy(cast(nn.Linear, attn.o_proj))
+            self.post_attention_layernorm = copy.deepcopy(layer.post_attention_layernorm)
+            gate_proj = cast(nn.Linear, layer.mlp.gate_proj)
+            up_proj = cast(nn.Linear, layer.mlp.up_proj)
+            self.gate_up_proj = _fused_linear((gate_proj, up_proj))
+            self.down_proj = copy.deepcopy(cast(nn.Linear, layer.mlp.down_proj))
 
 
 class VLMPrefix(nn.Module):
@@ -30,7 +71,10 @@ class VLMPrefix(nn.Module):
     def from_text_model(cls, lm: LlamaModel, n_layers: int) -> VLMPrefix:
         if not 0 < n_layers <= len(lm.layers):
             raise ValueError(f"n_layers must be in 1..{len(lm.layers)}")
-        return cls(lm.embed_tokens, nn.ModuleList(lm.layers[:n_layers]), lm.rotary_emb, lm.config)
+        fused = nn.ModuleList(
+            _FusedVLMLayer(cast(LlamaDecoderLayer, lm.layers[i]), is_last=(i == n_layers - 1)) for i in range(n_layers)
+        )
+        return cls(copy.deepcopy(lm.embed_tokens), fused, lm.rotary_emb, lm.config)
 
     def layers_kv(
         self,
@@ -42,20 +86,24 @@ class VLMPrefix(nn.Module):
         h = embeds
         cos, sin = self.rotary_emb(h, positions)
         kv: list[KV] = []
-        last = len(self.layers) - 1
-        for i, layer in enumerate(cast(list[LlamaDecoderLayer], self.layers)):
-            attn = layer.self_attn
+        for layer in cast(list[_FusedVLMLayer], self.layers):
             x = layer.input_layernorm(h)
-            q, k, v = (self._heads(p(x)) for p in (attn.q_proj, attn.k_proj, attn.v_proj))
+            if layer.is_last:
+                k_raw, v_raw = layer.kv_proj(x).split((layer.kv_dim, layer.kv_dim), dim=-1)
+                k, v = self._heads(k_raw), self._heads(v_raw)
+                k = (k * cos.unsqueeze(1)) + (rotate_half(k) * sin.unsqueeze(1))
+                kv.append((k, v))
+                break
+            q_raw, k_raw, v_raw = layer.qkv_proj(x).split((layer.q_dim, layer.kv_dim, layer.kv_dim), dim=-1)
+            q, k, v = self._heads(q_raw), self._heads(k_raw), self._heads(v_raw)
             q, k = apply_rotary_pos_emb(q, k, cos, sin)
             kv.append((k, v))
-            if i == last:
-                break
             o = F.scaled_dot_product_attention(
-                q, k, v, attn_mask=attn_mask[:, None], scale=attn.scaling, enable_gqa=True
+                q, k, v, attn_mask=attn_mask[:, None], scale=layer.scaling, enable_gqa=True
             )
-            h = h + attn.o_proj(o.transpose(1, 2).flatten(2))
-            h = h + layer.mlp(layer.post_attention_layernorm(h))
+            h = h + layer.o_proj(o.transpose(1, 2).flatten(2))
+            g, u = layer.gate_up_proj(layer.post_attention_layernorm(h)).chunk(2, dim=-1)
+            h = h + layer.down_proj(F.silu(g) * u)
         return kv
 
     def _heads(self, x: Tensor) -> Tensor:

@@ -100,11 +100,21 @@ def test_04_frozen_no_vlm_grad():
 
 
 def test_05_coupled_vlm_grad():
+    from dualmorph.models.vlm import _FusedVLMLayer
+
     pol = tiny_policy("specialist", ("aloha",))
     pol.loss("aloha", **tiny_batch("aloha").loss_kwargs(), kv_mode="coupled").mean().backward()
     for layer in pol.vlm.layers:  # every layer feeding the expert's KV cache
-        for proj in ("k_proj", "v_proj"):
-            assert _nonzero([p for n, p in layer.named_parameters() if proj in n])
+        assert isinstance(layer, _FusedVLMLayer)
+        if layer.is_last:
+            g = layer.kv_proj.weight.grad
+            assert g is not None and g[: layer.kv_dim].abs().sum() > 0 and g[layer.kv_dim :].abs().sum() > 0
+        else:
+            g = layer.qkv_proj.weight.grad
+            assert g is not None
+            k_g = g[layer.q_dim : layer.q_dim + layer.kv_dim]
+            v_g = g[layer.q_dim + layer.kv_dim :]
+            assert k_g.abs().sum() > 0 and v_g.abs().sum() > 0
     assert _nonzero(pol.vlm.embed_tokens.parameters())
 
 

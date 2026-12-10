@@ -1,5 +1,8 @@
 """The action expert (01a §3): a transformer that reads the VLM's per-layer K/V (pi0-style joint
 attention), plus per-embodiment stems (soft prompt, state encoder, action in/out projections).
+
+Q/K/V and Gate/Up linear projections are horizontally fused while preserving exact slice-wise
+deterministic initialisation order (bit-identical initial weights to unfused projections).
 """
 
 from __future__ import annotations
@@ -18,23 +21,24 @@ from dualmorph.models.vlm import KV
 class SwiGLU(nn.Module):
     def __init__(self, width: int, hidden: int):
         super().__init__()
-        self.gate = nn.Linear(width, hidden, bias=False)
-        self.up = nn.Linear(width, hidden, bias=False)
+        self.hidden = hidden
+        self.gate_up = nn.Linear(width, 2 * hidden, bias=False)
         self.down = nn.Linear(hidden, width, bias=False)
 
     def forward(self, x: Tensor) -> Tensor:
-        return self.down(F.silu(self.gate(x)) * self.up(x))
+        g, u = self.gate_up(x).chunk(2, dim=-1)
+        return self.down(F.silu(g) * u)
 
 
 class ExpertLayer(nn.Module):
     def __init__(self, width: int, n_heads: int, n_kv_heads: int, head_dim: int, mlp_dim: int, eps: float):
         super().__init__()
         self.head_dim = head_dim
+        self.q_dim = n_heads * head_dim
+        self.kv_dim = n_kv_heads * head_dim
         self.norm_attn = nn.RMSNorm(width, eps=eps)
-        self.q = nn.Linear(width, n_heads * head_dim, bias=False)
-        self.k = nn.Linear(width, n_kv_heads * head_dim, bias=False)
-        self.v = nn.Linear(width, n_kv_heads * head_dim, bias=False)
-        self.o = nn.Linear(n_heads * head_dim, width, bias=False)
+        self.qkv = nn.Linear(width, self.q_dim + 2 * self.kv_dim, bias=False)
+        self.o = nn.Linear(self.q_dim, width, bias=False)
         self.norm_mlp = nn.RMSNorm(width, eps=eps)
         self.mlp = SwiGLU(width, mlp_dim)
 
@@ -42,7 +46,8 @@ class ExpertLayer(nn.Module):
         self, h: Float[Tensor, "b s w"], vlm_kv: KV, mask: Bool[Tensor, "b s k"], cos: Tensor, sin: Tensor
     ) -> Float[Tensor, "b s w"]:
         x = self.norm_attn(h)
-        q, k, v = (p(x).unflatten(-1, (-1, self.head_dim)).transpose(1, 2) for p in (self.q, self.k, self.v))
+        q_raw, k_raw, v_raw = self.qkv(x).split((self.q_dim, self.kv_dim, self.kv_dim), dim=-1)
+        q, k, v = (t.unflatten(-1, (-1, self.head_dim)).transpose(1, 2) for t in (q_raw, k_raw, v_raw))
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
         k = torch.cat([vlm_kv[0], k], dim=2)
         v = torch.cat([vlm_kv[1], v], dim=2)
@@ -90,8 +95,17 @@ class Stem(nn.Module):
 def init_(module: nn.Module, g: torch.Generator, std: float = 0.02) -> None:
     """Deterministic init from an explicit generator: matrices (and soft prompts) ~ truncated
     N(0, std^2), norm weights 1, biases 0. Never touches the global RNG (01 §7.3 #13)."""
+    splits: dict[int, tuple[int, ...]] = {}
+    for m in module.modules():
+        if isinstance(m, ExpertLayer):
+            splits[id(m.qkv.weight)] = (m.q_dim, m.kv_dim, m.kv_dim)
+        elif isinstance(m, SwiGLU):
+            splits[id(m.gate_up.weight)] = (m.hidden, m.hidden)
     for name, p in module.named_parameters():
-        if p.dim() >= 2:
+        if id(p) in splits:
+            for chunk in p.split(splits[id(p)], dim=0):
+                nn.init.trunc_normal_(chunk, std=std, a=-2 * std, b=2 * std, generator=g)
+        elif p.dim() >= 2:
             nn.init.trunc_normal_(p, std=std, a=-2 * std, b=2 * std, generator=g)
         elif "norm" in name:
             nn.init.ones_(p)
