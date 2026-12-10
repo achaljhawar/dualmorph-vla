@@ -119,6 +119,11 @@ ROBOTWIN_INFEASIBLE_ON_SPARK: Final = ("stack_bowls_three", "dump_bin_bigbin")
 # RoboTwin's default "oidn" denoiser silently fails on GB10 and leaves ray-tracing noise
 # (frame-0 MAE vs dataset: head 4.4, wrist 6.7). OptiX ships with the driver: head 1.1, wrist 3.5.
 ROBOTWIN_RT_DENOISER: Final = "optix"
+# Gold Standard (01a §3/§6/§7, 2026-12-10): 16 spp passes RENDER_PARITY_MAE at path_depth=8;
+# 30 fixed paired episodes/task widens n=5 Holm MDE by +0.64 pts; finer pilot grid 5k..30k.
+ROBOTWIN_RT_SPP: Final = 16
+EVAL_EPISODES_PER_TASK: Final = 30
+PILOT_CHECKPOINTS: Final[tuple[int, ...]] = (5000, 7500, 10000, 15000, 20000)
 # Frame-0 render-parity tolerances (mean abs error, 0-255 RGB), set from Day-0 measurements.
 RENDER_PARITY_MAE: Final = {"aloha": {"head": 2.0, "wrist": 4.5}}
 

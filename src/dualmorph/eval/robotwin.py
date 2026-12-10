@@ -2,9 +2,11 @@
 the policy runs here. Day-0 fixes and our contracts:
 
 - the OptiX denoiser (ROBOTWIN_RT_DENOISER): SAPIEN's OIDN fails silently on GB10;
+- ray-tracing sample count ROBOTWIN_RT_SPP (Gold Standard: 16 spp at path_depth=8, passing RENDER_PARITY_MAE);
 - eval seeds and instructions are frozen once, expert-filtered on the Spark (reports/robotwin_eval_seeds),
   so every condition faces the same scenes with the same words;
-- every rollout records seed, instruction and executed actions, and replays exactly.
+- every rollout records seed, instruction and executed actions, and replays exactly;
+- evaluate_batched multiplexes K=12 resident sim subprocesses onto one shared GPU CompiledDualMorphPolicy.
 """
 
 from __future__ import annotations
@@ -16,30 +18,50 @@ import os
 import queue
 import subprocess
 import tempfile
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from multiprocessing.connection import Listener
+from multiprocessing.connection import Connection, Listener, wait
 from multiprocessing.queues import Queue
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
-from dualmorph.config import EMBODIMENTS, ROBOTWIN_RT_DENOISER
+from dualmorph.config import (
+    EMBODIMENTS,
+    EVAL_EPISODES_PER_TASK,
+    ROBOTWIN_RT_DENOISER,
+    ROBOTWIN_RT_SPP,
+    ROBOTWIN_TASKS,
+)
 from dualmorph.eval import wire
-from dualmorph.eval.policy import Obs, Policy
+from dualmorph.eval.policy import CompiledDualMorphPolicy, Obs, Policy
+from dualmorph.rng import Stream, make_stream
 
 ROOT = Path(__file__).resolve().parents[3]
 SEEDS = ROOT / "reports" / "robotwin_eval_seeds"
 
 
-def eval_episodes(task: str) -> list[tuple[int, str]]:
-    """The frozen (seed, instruction) list of one task, in order."""
+def eval_episodes(task: str, n: int | None = None) -> list[tuple[int, str]]:
+    """The frozen (seed, instruction) list of one task, in order (optionally sliced to first n)."""
     d = json.loads((SEEDS / f"{task}.json").read_text())
-    return [(a["seed"], a["instruction"]) for a in d["admitted"]]
+    eps = [(a["seed"], a["instruction"]) for a in d["admitted"]]
+    return eps if n is None else eps[:n]
+
+
+def default_eval_schedule(
+    tasks: Sequence[str] = ROBOTWIN_TASKS, n_episodes: int = EVAL_EPISODES_PER_TASK
+) -> list[tuple[str, int]]:
+    """Gold Standard paired episode schedule (01a §6): first `n_episodes` frozen seeds per task."""
+    return [(task, k) for task in tasks for k in range(n_episodes)]
 
 
 class RoboTwinSim:
     """A RoboTwin simulator process. Use as a context manager."""
+
+    def __init__(self, spp: int = ROBOTWIN_RT_SPP) -> None:
+        self.spp = spp
 
     def __enter__(self) -> RoboTwinSim:
         self._dir = tempfile.TemporaryDirectory()
@@ -47,7 +69,7 @@ class RoboTwinSim:
         listener = Listener(address, family="AF_UNIX")
         cmd = (
             f". {ROOT}/tools/robotwin_env.sh && cd {ROOT}/third_party/RoboTwin && "
-            f"RT_DENOISER={ROBOTWIN_RT_DENOISER} {ROOT}/envs/robotwin/bin/python -W ignore "
+            f"RT_DENOISER={ROBOTWIN_RT_DENOISER} RT_SPP={self.spp} {ROOT}/envs/robotwin/bin/python -W ignore "
             f"{ROOT}/tools/robotwin_sim_server.py {address}"
         )
         self._log = open(os.path.join(self._dir.name, "sim.log"), "w")  # noqa: SIM115
@@ -67,6 +89,15 @@ class RoboTwinSim:
 
     def _call(self, msg: dict) -> dict:
         wire.send(self._conn, msg)
+        return wire.recv(self._conn)
+
+    def send_reset(self, task: str, seed: int, k: int, instruction: str) -> None:
+        wire.send(self._conn, {"cmd": "reset", "task": task, "seed": seed, "k": k, "instruction": instruction})
+
+    def send_step(self, actions: np.ndarray) -> None:
+        wire.send(self._conn, {"cmd": "step", "actions": np.asarray(actions, dtype=np.float64)})
+
+    def recv(self) -> dict:
         return wire.recv(self._conn)
 
     def reset(self, task: str, seed: int, k: int, instruction: str) -> dict:
@@ -138,26 +169,46 @@ def replay(sim: RoboTwinSim, r: Rollout) -> Rollout:
     return _run(sim, r.task, r.k, r.seed, r.instruction, lambda _, t: r.actions[t:])
 
 
-def _worker(make_policy: Callable[[], Policy], jobs: list[tuple[int, tuple[str, int]]], out: Queue) -> None:
+def _group_by_task(jobs: Sequence[tuple[int, tuple[str, int]]]) -> list[tuple[int, tuple[str, int]]]:
+    """Order jobs so each worker stays on the same task across consecutive episodes (Lever 06c)."""
+    buckets: dict[str, list[tuple[int, tuple[str, int]]]] = defaultdict(list)
+    for item in jobs:
+        buckets[item[1][0]].append(item)
+    ordered: list[tuple[int, tuple[str, int]]] = []
+    for task in sorted(buckets):
+        ordered.extend(buckets[task])
+    return ordered
+
+
+def _worker(make_policy: Callable[[], Policy], jobs: list[tuple[int, tuple[str, int]]], spp: int, out: Queue) -> None:
     policy = make_policy()
-    with RoboTwinSim() as sim:
+    with RoboTwinSim(spp=spp) as sim:
         for i, (task, k) in jobs:
             out.put((i, rollout(policy, sim, task, k)))
 
 
-def evaluate(make_policy: Callable[[], Policy], episodes: Sequence[tuple[str, int]], workers: int = 1) -> list[Rollout]:
+def evaluate(
+    make_policy: Callable[[], Policy],
+    episodes: Sequence[tuple[str, int]],
+    workers: int = 1,
+    spp: int = ROBOTWIN_RT_SPP,
+) -> list[Rollout]:
     """Roll out (task, k) episodes of the frozen eval lists over `workers` simulator processes, each with
-    its own policy from make_policy (picklable; workers are spawned). Episodes never share a policy call
-    and each is seeded by policy.reset, so the rollouts do not depend on the worker count. Results come
-    back in the order of `episodes`. Parallel sims time-share the GPU renderer (~2.4x at 4-8, Day 2)."""
+    its own policy from make_policy (picklable; workers are spawned). Episodes are grouped by task per
+    worker to minimise scene reloads; results come back in the exact order of `episodes`."""
     jobs = list(enumerate(episodes))
     if workers == 1:
         policy = make_policy()
-        with RoboTwinSim() as sim:
-            return [rollout(policy, sim, task, k) for _, (task, k) in jobs]
+        with RoboTwinSim(spp=spp) as sim:
+            res = {i: rollout(policy, sim, task, k) for i, (task, k) in _group_by_task(jobs)}
+            return [res[i] for i in range(len(jobs))]
     ctx = mp.get_context("spawn")
-    out = ctx.Queue()
-    procs = [ctx.Process(target=_worker, args=(make_policy, jobs[w::workers], out)) for w in range(workers)]
+    out: Queue = ctx.Queue()
+    grouped = _group_by_task(jobs)
+    buckets: list[list[tuple[int, tuple[str, int]]]] = [[] for _ in range(workers)]
+    for idx, item in enumerate(grouped):
+        buckets[idx % workers].append(item)
+    procs = [ctx.Process(target=_worker, args=(make_policy, b, spp, out)) for b in buckets if b]
     for proc in procs:
         proc.start()
     results: dict[int, Rollout] = {}
@@ -174,4 +225,133 @@ def evaluate(make_policy: Callable[[], Policy], episodes: Sequence[tuple[str, in
             proc.join(timeout=120)
             if proc.is_alive():
                 proc.terminate()
+    return [results[i] for i in range(len(jobs))]
+
+
+@dataclass
+class _ActiveEp:
+    idx: int
+    task: str
+    k: int
+    seed: int
+    instruction: str
+    stream: Stream
+    executed: list[np.ndarray]
+    last_steps: int
+    pending_chunk: np.ndarray | None = None
+
+
+def evaluate_batched(
+    policy: CompiledDualMorphPolicy,
+    episodes: Sequence[tuple[str, int]],
+    workers: int = 12,
+    spp: int = ROBOTWIN_RT_SPP,
+) -> list[Rollout]:
+    """Multiplex `workers` resident RoboTwinSim subprocesses directly onto one shared GPU
+    CompiledDualMorphPolicy (Levers 06c + 07a + 09a). Zero duplicate GPU model copies."""
+    if not episodes:
+        return []
+    jobs = list(enumerate(episodes))
+    grouped = _group_by_task(jobs)
+    n_workers = min(workers, len(grouped))
+    queues: list[list[tuple[int, tuple[str, int]]]] = [[] for _ in range(n_workers)]
+    for pos, item in enumerate(grouped):
+        queues[pos % n_workers].append(item)
+
+    ep_meta_cache: dict[str, list[tuple[int, str]]] = {}
+
+    def _ep_info(task: str, k: int) -> tuple[int, str]:
+        if task not in ep_meta_cache:
+            ep_meta_cache[task] = eval_episodes(task)
+        return ep_meta_cache[task][k]
+
+    sims: list[RoboTwinSim] = []
+    results: dict[int, Rollout] = {}
+    try:
+        for _ in range(n_workers):
+            s = RoboTwinSim(spp=spp)
+            s.__enter__()
+            sims.append(s)
+
+        conn_to_slot: dict[Connection, int] = {s._conn: slot for slot, s in enumerate(sims)}
+        active: dict[int, _ActiveEp] = {}
+
+        def _launch_next(slot: int) -> None:
+            if not queues[slot]:
+                active.pop(slot, None)
+                return
+            idx, (task, k) = queues[slot].pop(0)
+            seed, instruction = _ep_info(task, k)
+            active[slot] = _ActiveEp(
+                idx=idx,
+                task=task,
+                k=k,
+                seed=seed,
+                instruction=instruction,
+                stream=make_stream(seed, "aloha"),
+                executed=[],
+                last_steps=0,
+            )
+            sims[slot].send_reset(task, seed, k, instruction)
+
+        for slot in range(n_workers):
+            _launch_next(slot)
+
+        while active:
+            wait_conns = [sims[slot]._conn for slot in active]
+            ready = wait(wait_conns, timeout=30.0)
+            if not ready:
+                if any(sims[slot]._proc.poll() is not None for slot in active):
+                    raise RuntimeError("a RoboTwin sim server exited unexpectedly")
+                continue
+            batch_slots: list[int] = []
+            batch_obs: list[Obs] = []
+            batch_streams: list[Stream] = []
+            for conn in ready:
+                assert isinstance(conn, Connection)
+                slot = conn_to_slot[conn]
+                ep = active[slot]
+                m: dict[str, Any] = sims[slot].recv()
+                if ep.pending_chunk is not None:
+                    taken = int(m["steps"]) - ep.last_steps
+                    ep.executed.extend(ep.pending_chunk[:taken])
+                    ep.pending_chunk = None
+                ep.last_steps = int(m["steps"])
+                if m["done"]:
+                    results[ep.idx] = Rollout(
+                        ep.task,
+                        ep.k,
+                        ep.seed,
+                        ep.instruction,
+                        np.asarray(ep.executed).reshape(-1, 14),
+                        bool(m["success"]),
+                        _digest(m),
+                    )
+                    _launch_next(slot)
+                else:
+                    batch_slots.append(slot)
+                    batch_obs.append(to_obs(m, ep.instruction))
+                    batch_streams.append(ep.stream)
+            if batch_obs:
+                chunks = policy.act_batch(batch_obs, batch_streams)
+                for slot, chunk in zip(batch_slots, chunks, strict=True):
+                    ep = active[slot]
+                    if len(chunk) == 0:
+                        # Policy returned empty chunk: terminate episode cleanly.
+                        results[ep.idx] = Rollout(
+                            ep.task,
+                            ep.k,
+                            ep.seed,
+                            ep.instruction,
+                            np.asarray(ep.executed).reshape(-1, 14),
+                            False,
+                            hashlib.sha256(b"").hexdigest(),
+                        )
+                        _launch_next(slot)
+                    else:
+                        ep.pending_chunk = np.asarray(chunk, dtype=np.float64)
+                        sims[slot].send_step(ep.pending_chunk)
+    finally:
+        for s in sims:
+            s.__exit__(None, None, None)
     return [results[i] for i in range(len(jobs))]

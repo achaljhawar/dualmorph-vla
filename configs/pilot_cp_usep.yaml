@@ -5,3 +5,4 @@ topology: unified_sep_expert
 embodiments: [franka, aloha]
 seed: 0
 steps: 30000
+checkpoints: [5000, 7500, 10000, 15000, 20000]

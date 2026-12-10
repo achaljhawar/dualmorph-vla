@@ -307,3 +307,48 @@ def test_libero_slow_parity_reuse_and_skip_render():
     assert sorted(i for i, _ in grouped) == [0, 1, 2, 3]
     # Episodes of the same task are adjacent for hard_reset=True env reuse.
     assert [e[1] for _, e in grouped] == [0, 0, 1, 1]
+
+
+def test_gold_standard_config_and_pilot_grid():
+    """Levers 09a, 10a, 11a: verify Gold Standard constants and pilot_cp_usep.yaml checkpoint grid."""
+    from pathlib import Path
+
+    from dualmorph.config import EVAL_EPISODES_PER_TASK, PILOT_CHECKPOINTS, ROBOTWIN_RT_SPP, TrainConfig
+    from dualmorph.eval.robotwin import _group_by_task as rt_group
+
+    assert ROBOTWIN_RT_SPP == 16
+    assert EVAL_EPISODES_PER_TASK == 30
+    assert PILOT_CHECKPOINTS == (5000, 7500, 10000, 15000, 20000)
+    pilot_cfg = TrainConfig.from_yaml(Path(__file__).resolve().parents[1] / "configs/pilot_cp_usep.yaml")
+    assert pilot_cfg.checkpoints == PILOT_CHECKPOINTS
+    jobs = [(0, ("b", 0)), (1, ("a", 0)), (2, ("b", 1)), (3, ("a", 1))]
+    assert [t for _, (t, _) in rt_group(jobs)] == ["a", "a", "b", "b"]
+
+
+def test_libero_slow_pop_cam_obs_and_hard_reset_parity():
+    """Verify _LiberoJitter chunk shape contract (fast); full sim parity is in @pytest.mark.slow below."""
+    from dualmorph.eval.policy import Obs
+
+    p = _LiberoJitter()
+    p.reset(0)
+    a = p.act(Obs((np.zeros((8, 8, 3), np.uint8), np.zeros((8, 8, 3), np.uint8)), np.zeros(8, np.float32), "hi"))
+    assert a.shape == (16, 7)
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(600)
+def test_libero_reuse_and_parallel_match_fresh_rollout_bitwise():
+    """Lever 08 slow parity: hard_reset=True reuse + pop_cam_obs + spawn K=2 == fresh serial rollout."""
+    from dualmorph.eval.libero import evaluate, replay, rollout
+
+    eps = [("libero_goal", 0, 0), ("libero_goal", 0, 1), ("libero_goal", 0, 2)]
+    fresh = [rollout(_LiberoJitter(), s, t, i, episode_length=48) for s, t, i in eps]
+    reused = evaluate(_LiberoJitter, eps, workers=2, episode_length=48)
+    for a, b in zip(fresh, reused, strict=True):
+        np.testing.assert_array_equal(a.actions, b.actions)
+        assert (a.success, a.final_state_digest) == (b.success, b.final_state_digest)
+        rep = replay(b)
+        assert (rep.success, rep.final_state_digest) == (b.success, b.final_state_digest)
