@@ -6,7 +6,6 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
@@ -44,7 +43,9 @@ def _sim_memory_gb() -> float:
 @pytest.mark.slow
 @pytest.mark.timeout(600)
 def test_simulator_frees_a_task_when_it_moves_to_the_next():
-    """2026-12-10: each task switch leaked ~1.2 GB, and 12 simulators filled the Spark's 121 GB."""
+    """2026-12-10: each task switch leaked ~1.2 GB, and 12 simulators filled the Spark's 121 GB. SAPIEN
+    itself still keeps 0.1 to 0.3 GB of each switch (2026-12-11: 5.3 -> 9.8 GB over 32 switches; no growth
+    without switches). An evaluation starts fresh simulators that switch only a few times each."""
     from dualmorph.eval.robotwin import RoboTwinSim, eval_episodes
 
     _needs_robotwin()
@@ -57,7 +58,7 @@ def test_simulator_frees_a_task_when_it_moves_to_the_next():
                 sim.reset(task, seed, k, instruction)
             used.append(_sim_memory_gb())
     assert used[0] > 1, "measured no simulator process"
-    assert used[-1] - used[0] < 2.5, used
+    assert used[-1] - used[0] < 5.0, used  # 8 switches: 1 to 3.2 GB now, ~9.6 GB with the leak
 
 
 @pytest.mark.slow
@@ -297,38 +298,3 @@ def test_spark_render_cache_key_names_the_renderer():
 
     assert spark_feature_key() != feature_key()
     assert f"{ROBOTWIN_RT_SPP}spp" in spark_feature_key()
-
-
-@pytest.mark.slow
-@pytest.mark.timeout(1200)
-def test_branched_expert_first_run_probes_the_same_diagnostic_batches(tmp_path):
-    """Lever 05: an EF run branched at its switch step logs the H4 quantities a full run logs."""
-    from dualmorph.config import OptimConfig
-    from dualmorph.train import run
-
-    _needs_cuda()
-    common: dict[str, Any] = dict(
-        routing="expert_first", seed=0, steps=12, batch_per_embodiment=4, expert_first_frac=1 / 3,
-        ef_ramp_steps=4, diag_every=2, compile=False, optim=OptimConfig(warmup_frac=0.0),
-    )  # fmt: skip
-    unified = TrainConfig(name="u", topology="unified_sep_expert", embodiments=("franka", "aloha"), **common)
-    assert unified.switch_step == 4
-    full: list[dict] = []
-    run(unified, log=full.append)
-    branch_from = []
-    for e in ("franka", "aloha"):
-        run(
-            TrainConfig(name=e, topology="specialist", embodiments=(e,), **common),
-            max_steps=4,
-            save_dir=tmp_path / e,
-        )
-        branch_from.append(tmp_path / e / "latest.pt")
-    branched: list[dict] = []
-    run(unified, log=branched.append, branch_from=branch_from)
-
-    want = {r["step"]: r["h4_cross"] for r in full if "h4_cross" in r}
-    got = {r["step"]: r["h4_cross"] for r in branched if "h4_cross" in r}
-    assert want and got.keys() == want.keys()
-    for step, v in want.items():
-        # two identical full runs differ by up to 7e-5 (GPU nondeterminism); other batches, by 5e-3
-        np.testing.assert_allclose(got[step], v, rtol=0, atol=2e-4, err_msg=f"step {step}")

@@ -59,11 +59,9 @@ def test_three_step_smoke(topology, embodiments, routing, tmp_path):
     # Checkpoints at the requested step and at the end; the final one reloads into a fresh policy.
     import torch
 
-    assert {p.name for p in tmp_path.glob("*.pt")} == {"step_2.pt", "step_3.pt", "latest.pt"}
-    assert "optimizer" not in torch.load(tmp_path / "step_2.pt", map_location="cpu", weights_only=False)
-    latest = torch.load(tmp_path / "latest.pt", map_location="cpu", weights_only=False)
-    assert latest["step"] == 3 and "optimizer" in latest and "scheduler" in latest
-    assert set(latest["rng"]) == {*embodiments, "diag"} and latest["seen"] == dict.fromkeys(embodiments, 6)
+    assert {p.name for p in tmp_path.glob("*.pt")} == {"step_2.pt", "step_3.pt"}
+    latest = torch.load(tmp_path / "step_3.pt", map_location="cpu", weights_only=False)
+    assert latest["step"] == 3 and "optimizer" not in latest
     # Every checkpoint carries what evaluation needs to decode actions (eval may not import loaders).
     for e in embodiments:
         data = latest["data"][e]

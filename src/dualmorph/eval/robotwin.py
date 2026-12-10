@@ -17,8 +17,10 @@ import json
 import multiprocessing as mp
 import os
 import queue
+import signal
 import subprocess
 import tempfile
+import time
 from collections import defaultdict, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -43,6 +45,7 @@ from dualmorph.rng import Stream, make_stream
 
 ROOT = Path(__file__).resolve().parents[3]
 SEEDS = ROOT / "reports" / "robotwin_eval_seeds"
+SIM_TIMEOUT_S = 300.0  # longest silence allowed: a task load or a 13-action chunk takes seconds
 
 
 def eval_episodes(task: str, n: int | None = None) -> list[tuple[int, str]]:
@@ -60,38 +63,85 @@ def default_eval_schedule(
 
 
 class RoboTwinSim:
-    """A RoboTwin simulator process. Use as a context manager."""
+    """A RoboTwin simulator process. Use as a context manager. One that cannot start, dies or stays silent
+    for `timeout` seconds raises, with the end of its log, and closing it always ends its processes."""
+
+    timeout = SIM_TIMEOUT_S
 
     def __init__(self, spp: int = ROBOTWIN_RT_SPP) -> None:
         self.spp = spp
 
-    def __enter__(self) -> RoboTwinSim:
-        self._dir = tempfile.TemporaryDirectory()
-        address = os.path.join(self._dir.name, "sim.sock")
-        listener = Listener(address, family="AF_UNIX")
-        cmd = (
+    def _command(self, address: str) -> str:
+        return (
             f". {ROOT}/tools/robotwin_env.sh && cd {ROOT}/third_party/RoboTwin && "
             f"RT_DENOISER={ROBOTWIN_RT_DENOISER} RT_SPP={self.spp} {ROOT}/envs/robotwin/bin/python -W ignore "
             f"{ROOT}/tools/robotwin_sim_server.py {address}"
         )
-        self._log = open(os.path.join(self._dir.name, "sim.log"), "w")  # noqa: SIM115
-        self._proc = subprocess.Popen(["bash", "-c", cmd], stdout=self._log, stderr=subprocess.STDOUT)
-        self._conn = listener.accept()
-        listener.close()
+
+    def __enter__(self) -> RoboTwinSim:
+        self._dir = tempfile.TemporaryDirectory()
+        address = os.path.join(self._dir.name, "sim.sock")
+        self._log_path = Path(self._dir.name) / "sim.log"
+        self._log = self._log_path.open("w")
+        self._conn: Any = None
+        listener = Listener(address, family="AF_UNIX")
+        # Its own process group, so that closing also ends what bash started.
+        self._proc = subprocess.Popen(
+            ["bash", "-c", self._command(address)],
+            stdout=self._log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            sock: Any = getattr(listener, "_listener")._socket  # noqa: B009  (Listener.accept takes no timeout)
+            deadline = time.monotonic() + self.timeout
+            while not wait([sock], timeout=0.5):
+                if self._proc.poll() is not None:
+                    raise RuntimeError(f"a RoboTwin simulator could not start:\n{self._log_tail()}")
+                if time.monotonic() > deadline:
+                    raise TimeoutError(f"a RoboTwin simulator did not start:\n{self._log_tail()}")
+            self._conn = listener.accept()
+        except BaseException:
+            self.close(clean=False)
+            raise
+        finally:
+            with contextlib.suppress(FileNotFoundError):  # close() has already removed the socket
+                listener.close()
         return self
 
-    def __exit__(self, *exc) -> None:
+    def __exit__(self, exc_type: Any, *exc: Any) -> None:
+        self.close(clean=exc_type is None)
+
+    def close(self, clean: bool) -> None:
+        """clean: let the simulator shut itself down first. Either way its processes are gone afterwards."""
+        if clean:
+            with contextlib.suppress(OSError, EOFError, subprocess.TimeoutExpired):
+                wire.send(self._conn, {"cmd": "close"})
+                if self._conn.poll(10):
+                    wire.recv(self._conn)
+                self._proc.wait(timeout=20)
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(self._proc.pid, signal.SIGKILL)
+        self._proc.wait(timeout=20)
+        if self._conn is not None:
+            self._conn.close()
+        self._log.close()
+        self._dir.cleanup()
+
+    def _log_tail(self) -> str:
+        return "\n".join(self._log_path.read_text(errors="replace").splitlines()[-20:])
+
+    def _recv(self) -> dict:
+        if not self._conn.poll(self.timeout):
+            raise TimeoutError(f"a RoboTwin simulator was silent for {self.timeout:.0f} s:\n{self._log_tail()}")
         try:
-            wire.send(self._conn, {"cmd": "close"})
-            wire.recv(self._conn)
-        finally:
-            self._proc.wait(timeout=60)
-            self._log.close()
-            self._dir.cleanup()
+            return wire.recv(self._conn)
+        except (EOFError, OSError) as e:
+            raise RuntimeError(f"a RoboTwin simulator died:\n{self._log_tail()}") from e
 
     def _call(self, msg: dict) -> dict:
         wire.send(self._conn, msg)
-        return wire.recv(self._conn)
+        return self._recv()
 
     def send_reset(self, task: str, seed: int, k: int, instruction: str) -> None:
         wire.send(self._conn, {"cmd": "reset", "task": task, "seed": seed, "k": k, "instruction": instruction})
@@ -100,7 +150,7 @@ class RoboTwinSim:
         wire.send(self._conn, {"cmd": "step", "actions": np.asarray(actions, dtype=np.float64)})
 
     def recv(self) -> dict:
-        return wire.recv(self._conn)
+        return self._recv()
 
     def reset(self, task: str, seed: int, k: int, instruction: str) -> dict:
         return self._call({"cmd": "reset", "task": task, "seed": seed, "k": k, "instruction": instruction})
@@ -240,6 +290,7 @@ class _ActiveEp:
     stream: Stream
     executed: list[np.ndarray]
     last_steps: int
+    asked: float  # time.monotonic() of the last message to its simulator
     pending_chunk: np.ndarray | None = None
 
 
@@ -297,7 +348,7 @@ def evaluate_batched(
             return
         idx, task, k = nxt
         seed, instruction = lists[task][k]
-        active[slot] = _ActiveEp(idx, task, k, seed, instruction, make_stream(seed, "aloha"), [], 0)
+        active[slot] = _ActiveEp(idx, task, k, seed, instruction, make_stream(seed, "aloha"), [], 0, time.monotonic())
         sims[slot].send_reset(task, seed, k, instruction)
 
     def finish(slot: int, m: dict[str, Any]) -> None:
@@ -310,15 +361,18 @@ def evaluate_batched(
         results[ep.idx] = r
         launch(slot, ep.task)
 
+    clean = False
     try:
         for slot in range(min(workers, len(jobs))):
             sims.append(RoboTwinSim(spp=spp).__enter__())
             launch(slot, None)
         conn_to_slot = {s._conn: slot for slot, s in enumerate(sims)}
         while active:
-            ready = wait([sims[slot]._conn for slot in active], timeout=30.0)
-            if not ready and any(sims[slot]._proc.poll() is not None for slot in active):
-                raise RuntimeError("a RoboTwin simulator exited unexpectedly")
+            ready = wait([sims[slot]._conn for slot in active], timeout=min(30.0, RoboTwinSim.timeout))
+            now = time.monotonic()
+            for slot, ep in active.items():  # a dead simulator's connection is ready, and recv raises
+                if sims[slot]._conn not in ready and now - ep.asked > sims[slot].timeout:
+                    raise TimeoutError(f"the simulator hung in {ep.task}/{ep.k}:\n{sims[slot]._log_tail()}")
             waiting: list[tuple[int, dict[str, Any]]] = []
             for conn in ready:
                 assert isinstance(conn, Connection)
@@ -344,9 +398,10 @@ def evaluate_batched(
                     finish(slot, m)
                 else:
                     active[slot].pending_chunk = out = np.asarray(chunk, dtype=np.float64)
+                    active[slot].asked = time.monotonic()
                     sims[slot].send_step(out)
+        clean = True
     finally:
         for s in sims:
-            with contextlib.suppress(OSError, EOFError):  # one dead simulator must not orphan the rest
-                s.__exit__(None, None, None)
+            s.close(clean=clean)
     return [results[i] for i in range(len(episodes))]

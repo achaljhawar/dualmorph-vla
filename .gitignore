@@ -19,6 +19,8 @@ envs/*
 # ---- Data, checkpoints, run outputs (large; rebuildable or kept off-repo) ----
 /data/
 /checkpoints/
+/runs/
+/evals/
 /wandb/
 /outputs/
 /wheels/

@@ -17,6 +17,7 @@ os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
 import hashlib  # noqa: E402
 import multiprocessing as mp  # noqa: E402
 import queue  # noqa: E402
+import time  # noqa: E402
 from collections import defaultdict  # noqa: E402
 from collections.abc import Callable, Sequence  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
@@ -33,6 +34,8 @@ from dualmorph.config import EMBODIMENTS  # noqa: E402
 from dualmorph.eval.policy import BatchPolicy, Obs, Policy  # noqa: E402
 from dualmorph.eval.store import save_rollout  # noqa: E402
 from dualmorph.rng import Stream, make_stream  # noqa: E402
+
+WORKER_TIMEOUT_S = 300.0  # longest silence allowed from a batched worker: a scene load takes seconds
 
 
 def make_env(suite: str, task_id: int, init_state_id: int, episode_length: int | None = None) -> LiberoEnv:
@@ -361,18 +364,20 @@ def evaluate_batched(
 
     streams: dict[Connection, Stream] = {}
     active: set[Connection] = set(conns)
+    asked = dict.fromkeys(conns, time.monotonic())  # when we last had news of, or sent word to, each worker
+    clean = False
     try:
         while active:
-            ready = wait(list(active), timeout=10.0)
-            if not ready:
-                if any(p.exitcode not in (None, 0) for p in procs):
-                    raise RuntimeError("a batched LIBERO eval worker died")
-                continue
+            ready = wait(list(active), timeout=min(10.0, WORKER_TIMEOUT_S))
+            now = time.monotonic()
+            if any(c not in ready and now - asked[c] > WORKER_TIMEOUT_S for c in active):
+                raise TimeoutError(f"a batched LIBERO eval worker was silent for {WORKER_TIMEOUT_S:.0f} s")
             pending_conns: list[Connection] = []
             pending_obs: list[Obs] = []
             pending_streams: list[Stream] = []
             for c in ready:
                 assert isinstance(c, Connection)
+                asked[c] = now
                 # Drain what has already arrived; never wait here, or one worker's reset stalls them all.
                 while True:
                     try:
@@ -402,12 +407,15 @@ def evaluate_batched(
             if pending_obs:
                 chunks = policy.act_batch(pending_obs, pending_streams)
                 for c, chunk in zip(pending_conns, chunks, strict=True):
+                    asked[c] = time.monotonic()
                     c.send(chunk)
+        clean = True
     finally:
         for c in list(active):
             c.close()
         for p in procs:
-            p.join(timeout=120)
-            if p.is_alive():
-                p.terminate()
+            if clean:
+                p.join(timeout=30)
+            p.kill()
+            p.join(timeout=30)
     return [results[i] for i in range(len(episodes))]

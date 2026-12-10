@@ -1,6 +1,6 @@
-name: pilot_sa_cp_s0
+name: pilot_sa_cp_s99
 routing: coupled
 topology: specialist
 embodiments: [aloha]
-seed: 0
+seed: 99  # never a matrix seed: the pilot picks N and e*
 steps: 30000

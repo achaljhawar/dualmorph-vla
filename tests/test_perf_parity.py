@@ -92,59 +92,6 @@ def test_unpadded_franka_prefix_matches_padded_loss_and_grads():
     assert MAX_INSTRUCTION_TOKENS_BY_EMB["aloha"] == 48
 
 
-def test_branch_from_frozen_prefix_matches_full_run_bitwise(tmp_path):
-    """Lever 05: EF U-sep branched at switch_step from EF S_F + EF S_A is bitwise identical to step-0."""
-    from dualmorph.config import OptimConfig, TrainConfig
-    from dualmorph.train import _apply_frozen_prefix_branch, save_checkpoint
-    from dualmorph.trainer import Trainer
-    from tests._tiny import BOTH
-
-    opt = OptimConfig(lr_vlm=1e-5, lr_expert=1e-4, warmup_frac=0.1)
-    cfg_u = TrainConfig(
-        name="u", routing="expert_first", topology="unified_sep_expert", embodiments=BOTH,
-        seed=0, steps=10, batch_per_embodiment=2, expert_first_frac=0.4, ef_ramp_steps=4, optim=opt,
-    )  # fmt: skip
-    switch = cfg_u.switch_step
-    assert switch == 4
-    batches: list[dict[Embodiment, StepBatch]] = [
-        {e: tiny_batch(e, b=2, seed=100 + s).step_batch() for e in BOTH} for s in range(10)
-    ]
-
-    # 1. Full EF U-sep from step 0 -> 10.
-    tr_full = Trainer(tiny_policy("unified_sep_expert", BOTH, seed=0), cfg_u)
-    full_losses = [tr_full.train_step(b)["loss"] for b in batches]
-
-    # 2. Train EF S_F and EF S_A up to switch_step, save checkpoints.
-    ckpts = []
-    for e in BOTH:
-        cfg_s = TrainConfig(
-            name=f"s_{e}", routing="expert_first", topology="specialist", embodiments=(e,),
-            seed=0, steps=10, batch_per_embodiment=2, expert_first_frac=0.4, ef_ramp_steps=4, optim=opt,
-        )  # fmt: skip
-        pol_s = tiny_policy("specialist", (e,), seed=0)
-        h_s = pol_s.group_hashes()
-        tr_s = Trainer(pol_s, cfg_s)
-        for s in range(switch):
-            tr_s.train_step({e: batches[s][e]})
-        d = tmp_path / e
-        save_checkpoint(d, switch, cfg_s, {"init_hashes": h_s, "data": {}}, tr_s, {e: switch * 2})
-        ckpts.append(d / "latest.pt")
-
-    # 3. Branch EF U-sep at switch_step and run steps switch -> 10.
-    pol_b = tiny_policy("unified_sep_expert", BOTH, seed=0)
-    h_b = pol_b.group_hashes()
-    tr_b = Trainer(pol_b, cfg_u)
-    seen: dict[Embodiment, int] = dict.fromkeys(BOTH, 0)
-    start = _apply_frozen_prefix_branch(cfg_u, tr_b, h_b, ckpts, seen)
-    assert start == switch and seen == {"franka": 8, "aloha": 8}
-    branch_losses = [tr_b.train_step(batches[s])["loss"] for s in range(start, 10)]
-
-    for a, b in zip(full_losses[switch:], branch_losses, strict=True):
-        assert torch.equal(a, b)
-    for (n, p1), (_, p2) in zip(tr_full.policy.named_parameters(), tr_b.policy.named_parameters(), strict=True):
-        assert torch.equal(p1, p2), n
-
-
 def test_fused_bf16_master_adamw_matches_fp32_on_cuda():
     """Lever 02: FusedBF16MasterAdamW preserves lr_vlm=1e-5 updates (no bf16 stall) & lazy EF state."""
     import pytest

@@ -1,23 +1,28 @@
-"""Training entry point.  python -m dualmorph.train <config.yaml> [--dry-run] [--pair <specialist.yaml> ...]
+"""Training entry point.
+python -m dualmorph.train <config.yaml> [--dry-run] [--resume] [--pair <specialist.yaml> ...]
 
 --dry-run validates the config, the matched-design math, provenance and 1k stratified batches
 without touching the GPU or the data (the 3-step model run is tests/test_train_smoke.py, on the GPU).
-A real run refuses a dirty tree (untracked files included), then trains with run().
+A real run refuses a dirty tree (untracked files included), then trains with run() into runs/<name>.
+--resume continues a run that was interrupted, restarts one that never saved, and leaves a finished one alone.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
+import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from itertools import islice
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import numpy as np
 import torch
@@ -45,6 +50,9 @@ from dualmorph.optim import FusedBF16MasterAdamW
 from dualmorph.trainer import StepBatch, Trainer
 
 ROOT = Path(__file__).resolve().parents[2]
+RUNS = ROOT / "runs"
+RESUME_EVERY = 2000  # steps between saves of latest.pt: at most ~15 minutes of training lost to a crash
+MIN_FREE_GB = 20  # a run writes ~8 GB, and one U-sep latest.pt takes 6.4 GB twice over while being replaced
 
 
 def _git(*args: str) -> str:
@@ -77,20 +85,26 @@ def load_tokenizer() -> Any:
 
 
 class TokenCache:
-    """Memoises fixed-length tokenisation per unique instruction string (exact match to tokenizer)."""
+    """Memoises fixed-length tokenisation per unique instruction string (exact match to tokenizer).
+    The prefetcher and the H4 probe share it from two threads, and a Hugging Face fast tokenizer keeps its
+    padding length as state: unlocked, one thread's length lands in the other's tokens."""
 
     def __init__(self, tokenizer: Any) -> None:
         self._tok = tokenizer
         self._cache: dict[tuple[int, str], tuple[torch.Tensor, torch.Tensor]] = {}
+        self._lock = threading.Lock()
 
     def encode(self, instructions: list[str], max_length: int) -> tuple[torch.Tensor, torch.Tensor]:
-        missing = [txt for txt in dict.fromkeys(instructions) if (max_length, txt) not in self._cache]
-        if missing:
-            tok = self._tok(missing, padding="max_length", truncation=True, max_length=max_length, return_tensors="pt")
-            ids_t, mask_t = tok["input_ids"], tok["attention_mask"].bool()
-            for row, txt in enumerate(missing):
-                self._cache[(max_length, txt)] = (ids_t[row].clone(), mask_t[row].clone())
-        pairs = [self._cache[(max_length, txt)] for txt in instructions]
+        with self._lock:
+            missing = [txt for txt in dict.fromkeys(instructions) if (max_length, txt) not in self._cache]
+            if missing:
+                tok = self._tok(
+                    missing, padding="max_length", truncation=True, max_length=max_length, return_tensors="pt"
+                )
+                ids_t, mask_t = tok["input_ids"], tok["attention_mask"].bool()
+                for row, txt in enumerate(missing):
+                    self._cache[(max_length, txt)] = (ids_t[row].clone(), mask_t[row].clone())
+            pairs = [self._cache[(max_length, txt)] for txt in instructions]
         return torch.stack([p[0] for p in pairs]), torch.stack([p[1] for p in pairs])
 
 
@@ -247,7 +261,11 @@ class Dashboard:
         self._t = trackio
         group = f"{cfg.routing}/{cfg.topology}"
         trackio.init(
-            project="dualmorph-vla", name=cfg.name, group=group, config={**cfg.model_dump(mode="json"), **prov}
+            project="dualmorph-vla",
+            name=cfg.name,
+            group=group,
+            config={**cfg.model_dump(mode="json"), **prov},
+            resume="allow",
         )
 
     def log(self, rec: Mapping[str, Any]) -> None:
@@ -293,127 +311,103 @@ def data_meta(sets: dict[str, TrainingSet]) -> dict[str, dict[str, Any]]:
     }
 
 
-def save_checkpoint(
-    save_dir: Path, step: int, cfg: TrainConfig, meta: dict[str, Any], trainer: Trainer, seen: Mapping[Embodiment, int]
-) -> Path:
-    """Retention policy (disk: ~4.5 GB per U-sep checkpoint with optimizer state):
-    step_<k>.pt holds weights, init hashes and normalization stats, for evaluation. latest.pt also
-    holds optimizer, scheduler and RNG-stream state plus sample counters, for resuming; the sampler
-    position is reproduced by replaying `step` index batches. Both are written atomically."""
-    save_dir.mkdir(parents=True, exist_ok=True)
-    pol_sd = (
-        trainer.optimizer.export_fp32_state_dict(trainer.policy)
-        if isinstance(trainer.optimizer, FusedBF16MasterAdamW)
-        else trainer.policy.state_dict()
-    )
-    weights = {"step": step, "config": cfg.model_dump(mode="json"), **meta, "policy": pol_sd}
+def _save(obj: Any, dest: Path) -> None:
+    """Atomic, and on disk before the rename: a power cut leaves the old file or the new one."""
+    tmp = dest.with_suffix(".tmp")
+    with tmp.open("wb") as f:
+        torch.save(obj, f)
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(dest)
+
+
+def _weights(step: int, cfg: TrainConfig, meta: Mapping[str, Any], trainer: Trainer) -> dict[str, Any]:
+    opt = trainer.optimizer
+    fused = isinstance(opt, FusedBF16MasterAdamW)
+    policy = opt.export_fp32_state_dict(trainer.policy) if fused else trainer.policy.state_dict()
+    return {"step": step, "config": cfg.model_dump(mode="json"), **meta, "policy": policy}
+
+
+def save_checkpoint(save_dir: Path, step: int, cfg: TrainConfig, meta: Mapping[str, Any], trainer: Trainer) -> None:
+    """step_<k>.pt: weights, init hashes and normalization stats, for evaluation (1.2 to 1.6 GB). Kept."""
+    _save(_weights(step, cfg, meta, trainer), save_dir / f"step_{step}.pt")
+
+
+def save_resume_point(
+    save_dir: Path, step: int, cfg: TrainConfig, meta: Mapping[str, Any], trainer: Trainer, progress: Mapping[str, Any]
+) -> None:
+    """latest.pt: also the optimizer, scheduler, RNG streams and the loop's own counters (up to 6.4 GB).
+    Deleted when the run finishes: 36 of them would fill the disk."""
     streams = {**trainer.streams, "diag": trainer.diag_stream}
-    resume = {
-        **weights,
+    state = {
+        **_weights(step, cfg, meta, trainer),
         "optimizer": trainer.optimizer.state_dict(),
         "scheduler": trainer.scheduler.state_dict(),
         "rng": {n: {"torch": s.torch.get_state(), "np": s.np.bit_generator.state} for n, s in streams.items()},
-        "seen": dict(seen),
+        "progress": dict(progress),
     }
-    path = save_dir / f"step_{step}.pt"
-    for obj, dest in ((weights, path), (resume, save_dir / "latest.pt")):
-        tmp = dest.with_suffix(".tmp")
-        torch.save(obj, tmp)
-        tmp.replace(dest)
-    return path
+    _save(state, save_dir / "latest.pt")
 
 
-def _load_group_opt_state(trainer: Trainer, group_name: str, src_opt: dict[str, Any]) -> None:
-    """Copy one param group's optimizer state from a frozen-prefix checkpoint into trainer."""
-    if isinstance(trainer.optimizer, FusedBF16MasterAdamW):
-        if "groups" not in src_opt or group_name not in src_opt["groups"]:
-            raise ValueError(f"source optimizer state missing fused group {group_name!r}")
-        trainer.optimizer.load_group_state(group_name, src_opt["groups"][group_name])
+def _same_run(ckpt: Mapping[str, Any], cfg: TrainConfig) -> None:
+    if ckpt["config"] != cfg.model_dump(mode="json"):
+        raise ValueError(f"{cfg.name}: the saved run has another config; give this one another name")
+
+
+def load_resume_point(
+    path: Path, cfg: TrainConfig, meta: Mapping[str, Any], trainer: Trainer
+) -> tuple[int, dict[str, Any]]:
+    """Restore trainer from latest.pt; returns the step to continue from and the loop's counters."""
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    _same_run(ckpt, cfg)
+    if ckpt["init_hashes"] != meta["init_hashes"]:
+        raise ValueError(f"{path}: the model is initialised differently now")
+    for e, d in ckpt["data"].items():
+        if d["split_fingerprint"] != meta["data"][e]["split_fingerprint"]:
+            raise ValueError(f"{path}: the {e} data split has changed")
+    trainer.policy.load_state_dict(ckpt["policy"])
+    trainer.optimizer.load_state_dict(ckpt["optimizer"])  # after the policy: it holds the fp32 master weights
+    trainer.scheduler.load_state_dict(ckpt["scheduler"])
+    for n, s in {**trainer.streams, "diag": trainer.diag_stream}.items():
+        s.torch.set_state(ckpt["rng"][n]["torch"])
+        s.np.bit_generator.state = ckpt["rng"][n]["np"]
+    trainer.step = int(ckpt["step"])
+    return trainer.step, ckpt["progress"]
+
+
+def _trim_log(path: Path, step: int) -> None:
+    """Drop the records of steps that are about to be run again, and a line cut short by a crash."""
+    if not path.exists():
         return
-    # Standard CPU torch.optim.AdamW: align param IDs by group index order.
-    src_g = next((g for g in src_opt["param_groups"] if g.get("name") == group_name), None)
-    dst_g = next((g for g in trainer.optimizer.param_groups if g.get("name") == group_name), None)
-    if src_g is None or dst_g is None:
-        raise ValueError(f"group {group_name!r} missing from source or destination optimizer")
-    for src_pid, dst_p in zip(src_g["params"], dst_g["params"], strict=True):
-        if src_pid in src_opt["state"]:
-            trainer.optimizer.state[dst_p] = {
-                k: v.to(dst_p.device).clone() if isinstance(v, torch.Tensor) else v
-                for k, v in src_opt["state"][src_pid].items()
-            }
+    kept = []
+    for line in path.read_text().splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if rec["step"] < step:
+            kept.append(line + "\n")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("".join(kept))
+    tmp.replace(path)
 
 
-def _apply_frozen_prefix_branch(
-    cfg: TrainConfig,
-    trainer: Trainer,
-    hashes: Mapping[str, str],
-    branch_paths: Sequence[Path],
-    seen: dict[Embodiment, int],
-) -> int:
-    """Lever 05: initialize a run at step=k from matching frozen-prefix specialist checkpoint(s).
-
-    Valid for:
-      - EF U-sep branched at step <= switch_step from [ef_sf/latest.pt, ef_sa/latest.pt];
-      - FZ specialist branched at step <= switch_step from [ef_specialist/latest.pt].
-    Checks exact seed, optim, steps, and init hashes so the trajectory is bitwise identical.
-    """
-    if not branch_paths:
-        return 0
-    if cfg.routing == "coupled":
-        raise ValueError("branch_from is only valid for frozen or expert_first runs before switch_step")
-    ckpts = [torch.load(p, map_location="cpu", weights_only=False) for p in branch_paths]
-    step = int(ckpts[0]["step"])
-    if cfg.routing == "expert_first" and step > cfg.switch_step:
-        raise ValueError(f"branch checkpoint step {step} exceeds switch_step {cfg.switch_step}")
-    pol_sd = trainer.policy.state_dict()
-    covered: set[Embodiment] = set()
-    for ckpt in ckpts:
-        src_cfg = TrainConfig.model_validate(ckpt["config"])
-        if int(ckpt["step"]) != step:
-            raise ValueError(f"mismatched branch checkpoint steps: {ckpt['step']} vs {step}")
-        if src_cfg.routing == "coupled":
-            raise ValueError("cannot branch from a coupled run (VLM was already modified)")
-        if src_cfg.routing == "expert_first" and step > src_cfg.switch_step:
-            raise ValueError(f"source expert_first checkpoint step {step} > source switch_step {src_cfg.switch_step}")
-        if (src_cfg.seed, src_cfg.steps, src_cfg.batch_per_embodiment, src_cfg.optim) != (
-            cfg.seed,
-            cfg.steps,
-            cfg.batch_per_embodiment,
-            cfg.optim,
-        ):
-            raise ValueError("branch checkpoint optimization/seed mismatch")
-        if ckpt["init_hashes"]["vlm"] != hashes["vlm"]:
-            raise ValueError("branch checkpoint VLM init hash mismatch")
-        for e in src_cfg.embodiments:
-            if e not in cfg.embodiments or e in covered:
-                raise ValueError(f"unexpected or duplicate embodiment {e!r} in branch_from")
-            gname = f"expert_{e}"
-            if ckpt["init_hashes"].get(gname) != hashes.get(gname):
-                raise ValueError(f"init hash mismatch for {gname}")
-            # Copy expert trunk + stem weights from source checkpoint.
-            for k, v in ckpt["policy"].items():
-                if k.startswith((f"trunks.{e}.", f"stems.{e}.")):
-                    pol_sd[k] = v.to(pol_sd[k].device, dtype=pol_sd[k].dtype)
-            trainer.streams[e].torch.set_state(ckpt["rng"][e]["torch"])
-            trainer.streams[e].np.bit_generator.state = ckpt["rng"][e]["np"]
-            seen[e] = int(ckpt["seen"][e])
-            covered.add(e)
-    if covered != set(cfg.embodiments):
-        raise ValueError(f"branch_from covered {sorted(covered)}, expected {sorted(cfg.embodiments)}")
-    trainer.policy.load_state_dict(pol_sd)
-    for ckpt in ckpts:
-        src_cfg = TrainConfig.model_validate(ckpt["config"])
-        for e in src_cfg.embodiments:
-            _load_group_opt_state(trainer, f"expert_{e}", ckpt["optimizer"])
-    # Restore scheduler epoch identically to stepping `step` times (avoids step-before-opt warning).
-    trainer.step = step
-    trainer.scheduler.last_epoch = step
-    for g, base_lr, lam in zip(
-        trainer.optimizer.param_groups, trainer.scheduler.base_lrs, trainer.scheduler.lr_lambdas, strict=True
-    ):
-        g["lr"] = base_lr * lam(step)
-    trainer.scheduler._last_lr = [g["lr"] for g in trainer.optimizer.param_groups]
-    return step
+def _claim(save_dir: Path, cfg: TrainConfig, steps: int, resume: bool) -> tuple[TextIO, bool]:
+    """Lock save_dir for this process. Returns the lock and whether the run in it is already finished."""
+    save_dir.mkdir(parents=True, exist_ok=True)
+    lock = (save_dir / ".lock").open("w")
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if not resume and any(p.suffix in (".pt", ".jsonl") for p in save_dir.iterdir()):
+        raise FileExistsError(f"{save_dir} already holds a run; pass --resume to continue it")
+    final = save_dir / f"step_{steps}.pt"
+    if final.exists():
+        _same_run(torch.load(final, map_location="cpu", weights_only=False, mmap=True), cfg)
+        (save_dir / "latest.pt").unlink(missing_ok=True)
+        return lock, True
+    free = shutil.disk_usage(save_dir).free / 1e9
+    if free < MIN_FREE_GB:
+        raise OSError(f"only {free:.0f} GB of disk free; a run needs {MIN_FREE_GB}")
+    return lock, False
 
 
 def run(
@@ -424,20 +418,26 @@ def run(
     log: Callable[[dict[str, Any]], None] | None = None,
     save_dir: Path | None = None,
     dashboard: bool = False,
-    branch_from: Sequence[Path] | None = None,
+    resume: bool = False,
+    resume_every: int = RESUME_EVERY,
 ) -> dict[str, Any]:
     """Train cfg for cfg.steps (or max_steps, for smoke runs).
 
     Step-0 record: init hashes, split fingerprints and provenance (01 §7.6). Every diag_every steps:
     losses, grad norms, clip frequency over the window and the H4 probe on its own batches.
     Records also go to save_dir/log.jsonl and, with dashboard=True, to Trackio.
+    With resume=True, continues from save_dir/latest.pt, saved every resume_every steps; the sampler
+    position is reproduced by replaying the index batches.
     """
+    steps = cfg.steps if max_steps is None else max_steps
     sink = log or (lambda rec: print(json.dumps(rec), flush=True))
-    log_file = None
+    lock: TextIO | None = None
     if save_dir is not None:
-        save_dir.mkdir(parents=True, exist_ok=True)
-        log_file = (save_dir / "log.jsonl").open("a")
-
+        lock, finished = _claim(save_dir, cfg, steps, resume)
+        if finished:
+            lock.close()
+            return {"steps": steps, "already_finished": True}
+    log_file: TextIO | None = None
     prov = provenance(cfg)
     board = Dashboard(cfg, prov) if dashboard else None
 
@@ -455,7 +455,18 @@ def run(
     sets = {e: TrainingSet(e, DATA_ROOTS[e]) for e in cfg.embodiments}
     meta = {"init_hashes": hashes, "data": data_meta(sets)}
     split = {e: s.fingerprint for e, s in sets.items()}
-    emit({"step": 0, "init_hashes": hashes, "split": split, **prov})
+
+    seen: dict[Embodiment, int] = dict.fromkeys(cfg.embodiments, 0)
+    clipped: dict[str, torch.Tensor] = {}
+    window = start_step = 0
+    if save_dir is not None:
+        if resume and (save_dir / "latest.pt").exists():
+            start_step, progress = load_resume_point(save_dir / "latest.pt", cfg, meta, trainer)
+            seen, window = progress["seen"], progress["window"]
+            clipped = {k: v.to(device) for k, v in progress["clipped"].items()}
+        _trim_log(save_dir / "log.jsonl", start_step)
+        log_file = (save_dir / "log.jsonl").open("a")
+    emit({"step": start_step, "init_hashes": hashes, "split": split, **prov})
 
     caches = {e: FeatureCache(FEATURE_ROOT, e, feature_key()) for e in cfg.embodiments}
     sizes = {e: len(sets[e]) for e in cfg.embodiments}
@@ -491,18 +502,13 @@ def run(
             for e in cfg.embodiments
         }
 
-    seen: dict[Embodiment, int] = dict.fromkeys(cfg.embodiments, 0)
-    start_step = _apply_frozen_prefix_branch(cfg, trainer, hashes, branch_from or (), seen)
-    for s in range(start_step):  # a full run would have drawn these training and H4 diagnostic batches
+    for s in range(start_step):  # skip the training and H4 diagnostic batches drawn before the resume point
         next(order)
         if s % cfg.diag_every == 0:
             next(diag_order)
             next(diag_order)
     guard = NonfiniteGuard(device)
     dump_dir = save_dir or Path(".")
-    clipped: dict[str, torch.Tensor] = {}
-    window = 0
-    steps = cfg.steps if max_steps is None else max_steps
     prefetch = _BatchPrefetcher(order, max(0, steps - start_step), load_cpu, device)
     try:
         for step in range(start_step, steps):
@@ -527,9 +533,14 @@ def run(
                 rec |= {k: v.tolist() for k, v in h4.items()}
                 emit({"step": step, **rec})
                 clipped, window = {}, 0
-            if save_dir is not None and step + 1 in cfg.checkpoints:
+            k = step + 1
+            if save_dir is not None and k < steps and (k in cfg.checkpoints or k % resume_every == 0):
                 guard.check(dump_dir)  # never write a poisoned checkpoint
-                save_checkpoint(save_dir, step + 1, cfg, meta, trainer, seen)
+                if k in cfg.checkpoints:
+                    save_checkpoint(save_dir, k, cfg, meta, trainer)
+                if k % resume_every == 0:
+                    progress = {"seen": dict(seen), "window": window, "clipped": clipped}
+                    save_resume_point(save_dir, k, cfg, meta, trainer, progress)
     finally:
         prefetch.close()
     guard.check(dump_dir)
@@ -538,9 +549,12 @@ def run(
         if seen != expected:
             raise AssertionError(f"sample counters {seen} != expected {expected}")
     if save_dir is not None:
-        save_checkpoint(save_dir, steps, cfg, meta, trainer, seen)
+        save_checkpoint(save_dir, steps, cfg, meta, trainer)
+        (save_dir / "latest.pt").unlink(missing_ok=True)
     if log_file is not None:
         log_file.close()
+    if lock is not None:
+        lock.close()
     if board is not None:
         board.close()
     return {"init_hashes": hashes, "seen": seen, "steps": steps}
@@ -551,12 +565,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("config")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--pair", nargs="*", default=[], help="specialist configs this unified run is compared with")
-    ap.add_argument(
-        "--branch-from",
-        nargs="*",
-        default=[],
-        help="frozen-prefix latest.pt checkpoint(s) to branch from at switch_step (Lever 05)",
-    )
+    ap.add_argument("--resume", action="store_true", help="continue runs/<name> if it was interrupted")
     a = ap.parse_args(argv)
 
     cfg = TrainConfig.from_yaml(a.config)
@@ -585,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
     if prov["dirty"] or prov["git_sha"] is None:
         print("refusing to train: commit first (dirty tree or no commit)", file=sys.stderr)
         return 2
-    run(cfg, save_dir=ROOT / "runs" / cfg.name, dashboard=True, branch_from=[Path(p) for p in a.branch_from])
+    run(cfg, save_dir=RUNS / cfg.name, dashboard=True, resume=a.resume)
     return 0
 
 

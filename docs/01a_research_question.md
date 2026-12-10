@@ -83,7 +83,7 @@ Working title: **"Do Two Bodies Fight Inside One Brain? Gradient Routing and Cro
   - Cached features on local NVMe with background batch prefetch + pinned H2D + pre-tokenized instructions, so no video decoding or CPU tokenization in the training loop.
   - PyTorch SDPA inside the NGC container; no custom flash-attn build; fused QKV and Gate/Up linear projections (exact linear equivalence).
   - `torch.compile(mode="reduce-overhead")` (verified parity against eager/default; `is_big_gpu` left at default).
-  - Identical frozen prefixes (`EF U-sep` and `FZ` runs) may branch from the matching seed's saved `step = switch_step` checkpoint (bitwise identical by invariant #6 & #13).
+  - Frozen-prefix branching (Lever 05) was removed on 2026-12-11, before any training: it saves under 1 GPU-hour in total and needed extra multi-GB checkpoints to work. Every run starts from step 0.
   - `beartype` off in GPU runs.
   - Simulator rendering is scheduled around training (the slowdown is measured in the pilot).
 
@@ -143,7 +143,7 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
     - (ii) the unified model actually improves: `ΔU(e) = SR(U-sep, EF, e) − SR(U-sep, CP, e) > 0`, by a one-sided paired t-test. This is a 2-mean contrast with more power than (i).
   - Per embodiment, the conjunction is an intersection-union test: `p_H2(e) = max(p_D(e), p_ΔU(e))`. Holm is applied to `{p_H2(e)}` across the H1-significant embodiments (α = 0.05). Holm is **not** applied separately within each criterion, because that leaks FWER under cross-nulls.
   - `D > 0` without a confirmed `ΔU > 0` is classified as **under-adaptation / inconclusive, not mitigation**. A smaller gap is meaningless if it comes from making the specialist worse rather than the unified model better.
-  - If H1 is not confirmed, H2 is reported descriptively only.
+  - **If H1 is not confirmed, the EF runs are not made** (amended 2026-12-11, before any training). The 15 CP runs come first, and H1 is tested on them. Only then are EF runs made, and only for the embodiments where H1 is significant: U-sep plus those embodiments' specialists, 5 seeds each. H2 was already closed-gated on H1, so no error rate changes; what is lost is a descriptive EF result that would have had no interference to mitigate. EF runs added later for any other reason are exploratory.
   - `e*` (H1-dir) is a prediction about *which* body loses. It does **not** choose where H2 is tested.
 - **H4 (mechanism), confirmatory for CP U-sep.** The seed is the unit of replication, never the logged step:
   - **Error control:** α = 0.05, one-sided. Step 5 is the primary H4 test. Step 6 is tested only if step 5 rejects (fixed-sequence gatekeeping), so no further correction is needed. Layers are 0-indexed over the L VLM layers that feed the expert's KV cache: lower = `0..L/2−1`, upper = `L/2..L−1`.
@@ -184,10 +184,10 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
 
   | Seeds | 95% half-width, unadjusted | Holm-adjusted half-width (2 embodiments) | 80%-power MDE (Holm) |
   |---|---|---|---|
-  | n = 5 | 1.24 σ_d | 1.56 σ_d ≈ 4.7 pts | 1.98 σ_d ≈ **6.0 pts** |
-  | n = 3 | 2.48 σ_d | 3.58 σ_d ≈ 10.7 pts | 4.2 σ_d ≈ **12.6 pts** |
+  | n = 5 | 1.24 σ_d | 1.56 σ_d ≈ 4.7 pts | 2.05 σ_d ≈ **6.1 pts** |
+  | n = 3 | 2.48 σ_d | 3.58 σ_d ≈ 10.7 pts | 4.62 σ_d ≈ **13.9 pts** |
 
-  - **n = 5 is required for confirmatory claims.** At n = 3 the design cannot detect anything smaller than about 12 points, so the lean tier is **descriptive only**.
+  - **n = 5 is required for confirmatory claims.** At n = 3 the design cannot detect anything smaller than about 14 points, so the lean tier is **descriptive only**.
   - The equivalence margin `Δ_eq = 5` points is fixed in advance and is independent of the realized σ_d.
   - The realized σ_d and the achieved MDE are reported with the results.
 - **Secondary:**
@@ -195,6 +195,7 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
   - **Open-loop error:** MSE of the ODE-integrated action chunk on held-out episodes, over K = 8 fixed noise draws, reporting both the mean and the min-of-K.
   - **Render-gap interaction check (pre-registered 2026-12-09, before any training).** After the Day-0 fixes, Spark renders still differ from RoboTwin dataset frames: head camera MAE ≤ 1.7, wrist cameras ≈ 3.5 (`reports/day0.md`). The gap is the same input shift for every condition. It would bias a contrast only if the two arms react to it differently. All confirmatory contrasts (H1: CP U-sep vs CP S_A; H2: EF vs CP) compare arms that both fine-tune the VLM. Only exploratory FZ contrasts mix frozen and fine-tuned VLMs. The check:
     - For each RoboTwin held-out episode whose recorded qpos replays to success on the Spark, render its frames on the Spark (same scene seed, OptiX). These are the frames a policy sees at eval time.
+    - Open-loop error uses every 4th held-out frame (fixed 2026-12-11, before any training): neighbouring frames are 1/20 s apart, and the seed, not the frame, is the replicate.
     - For every checkpoint, compute open-loop error twice, once on dataset frames and once on Spark frames, with the same K = 8 noise draws. The difference is the checkpoint's **render-gap penalty** `G`.
     - For the H1 contrast on ALOHA, take the per-seed-pair difference `G(U-sep) − G(S_A)` and run a two-sided paired t-test, α = 0.05 (no Holm; this is a validity check, not a hypothesis). Do the same for H2 (EF vs CP).
     - **Decision rule:** if the test is significant, the matching ALOHA result is reported with a render-gap caveat, and its confirmatory claim is downgraded to "conditional on the render gap". If it is not significant, report the CI and keep the claim. Franka is not checked: on the LIBERO eval suites the Day-0 MAE (7–9, measured against a different initial state, so an upper bound) showed no appearance gap like Object's (§3).
@@ -209,14 +210,16 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
 2. **Phase 0: guardrails** (~0.5 day). All verification guardrails and invariant tests are written; invariant tests start as `xfail`.
 3. **Phase P: pilot** (~25 GPU-hours).
    - **Throughput:** live vs. cached SigLIP; s/step per condition; slowdown when training and simulator rendering overlap.
+   - **Seed and warmup (fixed 2026-12-11, before Phase P):** the pilot uses seed 99, which no matrix run uses, because the pilot picks *N* and `e*`. Matrix runs keep the pilot's 1,500 LR-warmup steps (`warmup_frac = 1500 / N`), so an *N*-step run matches the pilot's step-*N* checkpoint.
    - **Convergence:** one CP U-sep run to 30k steps, with checkpoints saved on the finer Gold Standard grid **`5k / 7.5k / 10k / 15k / 20k / 30k`** (amended 2026-12-10, pre-registered before Phase P): open-loop error is evaluated on all 6 checkpoints, and **full paired closed-loop evaluations** (`30 ep/task`, `16 spp`) run on the plateau window (`7.5k / 10k / 15k / 20k / 30k`, or `5k` if open-loop already saturates). Also verifies `euler_steps = 4` vs `10` on the 30k pilot checkpoint.
      - *N* is the smallest checkpoint in the grid whose success is within the 95% CI of the 30k checkpoint on **both** embodiments, *and* where 20k → 30k changes by less than 3 points (the plateau is confirmed).
+     - **How the rule is applied (fixed 2026-12-11, before Phase P; `dualmorph/pilot.py`):** "within the CI" means at or above its lower end, and a drop from 20k to 30k counts as a plateau. 30k and 20k are rolled out first, then the rest from the smallest up, stopping at the first that qualifies; 5k is rolled out only if its open-loop error is within 5% of 30k's on both embodiments. The 4-step Euler rollouts are made only if the open-loop half of that test passes.
      - **If 20k → 30k still gains 3 points or more** (no plateau): cap *N* at 20k, and state in the write-up that the runs are horizon-limited. This is applied identically to every condition.
      - **Budget rule if *N* > 15k** (training cost scales with *N*): first drop the exploratory blocks (U-shared, FZ). If still over budget, drop the EF primary block to n = 3, which makes H2 descriptive only. Keep CP at n = 5 so H1 and H4 stay confirmatory. Cutting RoboTwin tasks saves only evaluation time (~3 GPU-hours), not training time.
    - **Gradient-norm share,** which fixes `e*` for H1-dir.
    - VQA floor check and probe-transfer floor check.
    - **Commit the pre-registration.**
-4. **Phase M: the matrix** (§8).
+4. **Phase M: the matrix** (§8), in this order: the CP block; the EF block if H1 calls for it (§5); the exploratory runs. `python -m dualmorph.matrix` does all of it unattended.
 5. **Phase A: analysis and write-up.** Results, mechanism, figures, preprint/blog.
 
 ---
@@ -228,7 +231,7 @@ These are placeholder rates; replace them with the pilot's measurements. GPU-hou
 | Block | Role | Runs | GPU-hours |
 |---|---|---|---|
 | CP × {S_F, S_A, U-sep} × 5 seeds | **Primary** (H1, H1-dir, H4) | 15 | 82.5 |
-| EF × {S_F, S_A, U-sep} × 5 seeds | **Primary** (H2) | 15 | 73 |
+| EF × {S_F, S_A, U-sep} × 5 seeds | **Primary** (H2); run only where H1 is significant (§5) | 0, 10 or 15 | 0 to 73 |
 | CP × U-shared × 3 seeds | Exploratory (head-sharing effect) | 3 | 22.5 |
 | FZ × {S_F, S_A, U-shared} × 1 seed | Exploratory (Hancock replication, head-only reference) | 3 | 7 |
 | **Training total** | | **36** | **~185** |
@@ -245,7 +248,7 @@ These are placeholder rates; replace them with the pilot's measurements. GPU-hou
 | Tier | Subtotal | +20% buffer | Machine days (24/7) | MDE |
 |---|---|---|---|---|
 | **Recommended** (5 seeds in the primary sets) | ~266 | **~320 GPU-hours** | ~13 | ≈ 6 points (80% power, Holm) |
-| Lean (3 seeds in the primary sets): **descriptive only, no confirmatory claims** | ~193 | **~230 GPU-hours** | ~10 | ≈ 12.6 points |
+| Lean (3 seeds in the primary sets): **descriptive only, no confirmatory claims** | ~193 | **~230 GPU-hours** | ~10 | ≈ 13.9 points |
 | Optional: held-out-robot adaptation (new soft prompt + LoRA at 10/50/100 demos vs. training from scratch, on a third RoboTwin embodiment) | | +~12 | | |
 
 - **Why this is above the earlier ~140 GPU-hours:** paired specialists and seeds are required for valid inference, the separate-expert design is needed to isolate the VLM, and a convergence pilot is needed to choose *N*.
