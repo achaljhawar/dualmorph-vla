@@ -14,7 +14,7 @@ import queue
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,7 @@ from dualmorph.data.sampler import paired_batches
 from dualmorph.models.policy import ExpertSpec, Policy, PrefixInputs
 from dualmorph.models.vision import VLM_ID, VLM_REVISION, feature_key
 from dualmorph.models.vlm import VLMPrefix
+from dualmorph.optim import FusedBF16MasterAdamW
 from dualmorph.trainer import StepBatch, Trainer
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -300,7 +301,12 @@ def save_checkpoint(
     holds optimizer, scheduler and RNG-stream state plus sample counters, for resuming; the sampler
     position is reproduced by replaying `step` index batches. Both are written atomically."""
     save_dir.mkdir(parents=True, exist_ok=True)
-    weights = {"step": step, "config": cfg.model_dump(mode="json"), **meta, "policy": trainer.policy.state_dict()}
+    pol_sd = (
+        trainer.optimizer.export_fp32_state_dict(trainer.policy)
+        if isinstance(trainer.optimizer, FusedBF16MasterAdamW)
+        else trainer.policy.state_dict()
+    )
+    weights = {"step": step, "config": cfg.model_dump(mode="json"), **meta, "policy": pol_sd}
     streams = {**trainer.streams, "diag": trainer.diag_stream}
     resume = {
         **weights,
@@ -317,6 +323,99 @@ def save_checkpoint(
     return path
 
 
+def _load_group_opt_state(trainer: Trainer, group_name: str, src_opt: dict[str, Any]) -> None:
+    """Copy one param group's optimizer state from a frozen-prefix checkpoint into trainer."""
+    if isinstance(trainer.optimizer, FusedBF16MasterAdamW):
+        if "groups" not in src_opt or group_name not in src_opt["groups"]:
+            raise ValueError(f"source optimizer state missing fused group {group_name!r}")
+        trainer.optimizer.load_group_state(group_name, src_opt["groups"][group_name])
+        return
+    # Standard CPU torch.optim.AdamW: align param IDs by group index order.
+    src_g = next((g for g in src_opt["param_groups"] if g.get("name") == group_name), None)
+    dst_g = next((g for g in trainer.optimizer.param_groups if g.get("name") == group_name), None)
+    if src_g is None or dst_g is None:
+        raise ValueError(f"group {group_name!r} missing from source or destination optimizer")
+    for src_pid, dst_p in zip(src_g["params"], dst_g["params"], strict=True):
+        if src_pid in src_opt["state"]:
+            trainer.optimizer.state[dst_p] = {
+                k: v.to(dst_p.device).clone() if isinstance(v, torch.Tensor) else v
+                for k, v in src_opt["state"][src_pid].items()
+            }
+
+
+def _apply_frozen_prefix_branch(
+    cfg: TrainConfig,
+    trainer: Trainer,
+    hashes: Mapping[str, str],
+    branch_paths: Sequence[Path],
+    seen: dict[Embodiment, int],
+) -> int:
+    """Lever 05: initialize a run at step=k from matching frozen-prefix specialist checkpoint(s).
+
+    Valid for:
+      - EF U-sep branched at step <= switch_step from [ef_sf/latest.pt, ef_sa/latest.pt];
+      - FZ specialist branched at step <= switch_step from [ef_specialist/latest.pt].
+    Checks exact seed, optim, steps, and init hashes so the trajectory is bitwise identical.
+    """
+    if not branch_paths:
+        return 0
+    if cfg.routing == "coupled":
+        raise ValueError("branch_from is only valid for frozen or expert_first runs before switch_step")
+    ckpts = [torch.load(p, map_location="cpu", weights_only=False) for p in branch_paths]
+    step = int(ckpts[0]["step"])
+    if cfg.routing == "expert_first" and step > cfg.switch_step:
+        raise ValueError(f"branch checkpoint step {step} exceeds switch_step {cfg.switch_step}")
+    pol_sd = trainer.policy.state_dict()
+    covered: set[Embodiment] = set()
+    for ckpt in ckpts:
+        src_cfg = TrainConfig.model_validate(ckpt["config"])
+        if int(ckpt["step"]) != step:
+            raise ValueError(f"mismatched branch checkpoint steps: {ckpt['step']} vs {step}")
+        if src_cfg.routing == "coupled":
+            raise ValueError("cannot branch from a coupled run (VLM was already modified)")
+        if src_cfg.routing == "expert_first" and step > src_cfg.switch_step:
+            raise ValueError(f"source expert_first checkpoint step {step} > source switch_step {src_cfg.switch_step}")
+        if (src_cfg.seed, src_cfg.steps, src_cfg.batch_per_embodiment, src_cfg.optim) != (
+            cfg.seed,
+            cfg.steps,
+            cfg.batch_per_embodiment,
+            cfg.optim,
+        ):
+            raise ValueError("branch checkpoint optimization/seed mismatch")
+        if ckpt["init_hashes"]["vlm"] != hashes["vlm"]:
+            raise ValueError("branch checkpoint VLM init hash mismatch")
+        for e in src_cfg.embodiments:
+            if e not in cfg.embodiments or e in covered:
+                raise ValueError(f"unexpected or duplicate embodiment {e!r} in branch_from")
+            gname = f"expert_{e}"
+            if ckpt["init_hashes"].get(gname) != hashes.get(gname):
+                raise ValueError(f"init hash mismatch for {gname}")
+            # Copy expert trunk + stem weights from source checkpoint.
+            for k, v in ckpt["policy"].items():
+                if k.startswith((f"trunks.{e}.", f"stems.{e}.")):
+                    pol_sd[k] = v.to(pol_sd[k].device, dtype=pol_sd[k].dtype)
+            trainer.streams[e].torch.set_state(ckpt["rng"][e]["torch"])
+            trainer.streams[e].np.bit_generator.state = ckpt["rng"][e]["np"]
+            seen[e] = int(ckpt["seen"][e])
+            covered.add(e)
+    if covered != set(cfg.embodiments):
+        raise ValueError(f"branch_from covered {sorted(covered)}, expected {sorted(cfg.embodiments)}")
+    trainer.policy.load_state_dict(pol_sd)
+    for ckpt in ckpts:
+        src_cfg = TrainConfig.model_validate(ckpt["config"])
+        for e in src_cfg.embodiments:
+            _load_group_opt_state(trainer, f"expert_{e}", ckpt["optimizer"])
+    # Restore scheduler epoch identically to stepping `step` times (avoids step-before-opt warning).
+    trainer.step = step
+    trainer.scheduler.last_epoch = step
+    for g, base_lr, lam in zip(
+        trainer.optimizer.param_groups, trainer.scheduler.base_lrs, trainer.scheduler.lr_lambdas, strict=True
+    ):
+        g["lr"] = base_lr * lam(step)
+    trainer.scheduler._last_lr = [g["lr"] for g in trainer.optimizer.param_groups]
+    return step
+
+
 def run(
     cfg: TrainConfig,
     *,
@@ -325,6 +424,7 @@ def run(
     log: Callable[[dict[str, Any]], None] | None = None,
     save_dir: Path | None = None,
     dashboard: bool = False,
+    branch_from: Sequence[Path] | None = None,
 ) -> dict[str, Any]:
     """Train cfg for cfg.steps (or max_steps, for smoke runs).
 
@@ -350,8 +450,8 @@ def run(
             board.log(rec)
 
     policy = load_policy(cfg, device)
+    hashes = policy.group_hashes()  # hash exact fp32 init before Trainer sets GPU bf16 param views
     trainer = Trainer(policy, cfg)
-    hashes = policy.group_hashes()
     sets = {e: TrainingSet(e, DATA_ROOTS[e]) for e in cfg.embodiments}
     meta = {"init_hashes": hashes, "data": data_meta(sets)}
     split = {e: s.fingerprint for e, s in sets.items()}
@@ -391,15 +491,18 @@ def run(
             for e in cfg.embodiments
         }
 
-    seen = dict.fromkeys(cfg.embodiments, 0)
+    seen: dict[Embodiment, int] = dict.fromkeys(cfg.embodiments, 0)
+    start_step = _apply_frozen_prefix_branch(cfg, trainer, hashes, branch_from or (), seen)
+    for _ in range(start_step):
+        next(order)
     guard = NonfiniteGuard(device)
     dump_dir = save_dir or Path(".")
     clipped: dict[str, torch.Tensor] = {}
     window = 0
     steps = cfg.steps if max_steps is None else max_steps
-    prefetch = _BatchPrefetcher(order, steps, load_cpu, device)
+    prefetch = _BatchPrefetcher(order, max(0, steps - start_step), load_cpu, device)
     try:
-        for step in range(steps):
+        for step in range(start_step, steps):
             diag_step = step % cfg.diag_every == 0
             h4: dict[str, torch.Tensor] = {}
             if diag_step:  # probe at the weights this step starts from, on the diagnostic stream's batches
@@ -445,6 +548,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("config")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--pair", nargs="*", default=[], help="specialist configs this unified run is compared with")
+    ap.add_argument(
+        "--branch-from",
+        nargs="*",
+        default=[],
+        help="frozen-prefix latest.pt checkpoint(s) to branch from at switch_step (Lever 05)",
+    )
     a = ap.parse_args(argv)
 
     cfg = TrainConfig.from_yaml(a.config)
@@ -473,7 +582,7 @@ def main(argv: list[str] | None = None) -> int:
     if prov["dirty"] or prov["git_sha"] is None:
         print("refusing to train: commit first (dirty tree or no commit)", file=sys.stderr)
         return 2
-    run(cfg, save_dir=ROOT / "runs" / cfg.name, dashboard=True)
+    run(cfg, save_dir=ROOT / "runs" / cfg.name, dashboard=True, branch_from=[Path(p) for p in a.branch_from])
     return 0
 
 

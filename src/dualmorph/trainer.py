@@ -19,6 +19,7 @@ from torch.optim.lr_scheduler import LambdaLR
 from dualmorph.config import EMBODIMENTS, H_MAX, Embodiment, TrainConfig
 from dualmorph.models.policy import Policy, PrefixInputs
 from dualmorph.models.vision import freeze_
+from dualmorph.optim import FusedBF16MasterAdamW
 from dualmorph.rng import make_stream, make_streams, sample_flow_noise
 
 
@@ -75,7 +76,11 @@ class Trainer:
             {"name": name, "params": params, "lr": cfg.optim.lr_vlm if name == "vlm" else cfg.optim.lr_expert}
             for name, params in policy.groups().items()
         ]
-        self.optimizer = torch.optim.AdamW(groups, weight_decay=cfg.optim.weight_decay)
+        self.optimizer: torch.optim.Optimizer = (
+            FusedBF16MasterAdamW(groups, weight_decay=cfg.optim.weight_decay)
+            if on_cuda
+            else torch.optim.AdamW(groups, weight_decay=cfg.optim.weight_decay)
+        )
         factors = [_vlm_factor if g["name"] == "vlm" else _warmup for g in groups]
         self.scheduler = LambdaLR(self.optimizer, [lambda s, f=f: f(cfg, s) for f in factors])
         # Flow noise: one stream per embodiment, so U-sep and its specialist draw the same (A_0, tau).
@@ -122,13 +127,19 @@ class Trainer:
         loss = torch.stack([out[f"loss_{e}"] for e in cfg.embodiments]).sum()
         self.optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        for g in self.optimizer.param_groups:  # clipping per param group, same threshold everywhere
-            grads = [p for p in g["params"] if p.grad is not None]
-            # A frozen group has no grads; clip_grad_norm_([]) would return a CPU tensor.
-            norm = torch.nn.utils.clip_grad_norm_(grads, cfg.optim.clip_norm) if grads else loss.new_zeros(())
-            out[f"grad_norm_{g['name']}"] = norm
-            out[f"clipped_{g['name']}"] = (norm > cfg.optim.clip_norm).float()  # clip frequency, per group
-        self.optimizer.step()
+        if isinstance(self.optimizer, FusedBF16MasterAdamW):
+            norms, clips = self.optimizer.step_with_clip(cfg.optim.clip_norm)
+            for name, norm in norms.items():
+                out[f"grad_norm_{name}"] = norm
+                out[f"clipped_{name}"] = clips[name]
+        else:
+            for g in self.optimizer.param_groups:  # clipping per param group, same threshold everywhere
+                grads = [p for p in g["params"] if p.grad is not None]
+                # A frozen group has no grads; clip_grad_norm_([]) would return a CPU tensor.
+                norm = torch.nn.utils.clip_grad_norm_(grads, cfg.optim.clip_norm) if grads else loss.new_zeros(())
+                out[f"grad_norm_{g['name']}"] = norm
+                out[f"clipped_{g['name']}"] = (norm > cfg.optim.clip_norm).float()  # clip frequency, per group
+            self.optimizer.step()
         self.scheduler.step()
         self.step += 1
         out["loss"] = loss
