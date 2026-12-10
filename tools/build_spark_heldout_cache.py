@@ -15,9 +15,9 @@ from dualmorph.config import DATA_ROOTS, SPARK_FEATURE_ROOT
 from dualmorph.data.episodes import ROBOTWIN_SETTING, list_episodes, read_episode
 from dualmorph.data.features import encode_views, write_episode
 from dualmorph.data.splits import split_episodes
-from dualmorph.eval.render_gap import rerender
+from dualmorph.eval.render_gap import rerender, spark_feature_key
 from dualmorph.eval.robotwin import RoboTwinSim
-from dualmorph.models.vision import FrozenVision, feature_key
+from dualmorph.models.vision import FrozenVision
 
 
 def main() -> None:
@@ -40,7 +40,7 @@ def main() -> None:
                 r = rerender(sim, task, episode_id, seeds[int(episode_id.removeprefix("episode"))], ep.actions)
                 if r.success:
                     feats = encode_views(r.frames, enc.encode, batch=128)
-                    write_episode(SPARK_FEATURE_ROOT, "aloha", task, episode_id, feats, feature_key())
+                    write_episode(SPARK_FEATURE_ROOT, "aloha", task, episode_id, feats, spark_feature_key())
                 done[name] = {"success": r.success, "frames": len(r.frames)}
                 log.write_text(json.dumps(done, indent=1) + "\n")
                 print(f"{name}: success={r.success} frames={len(r.frames)} ({time.time() - t0:.0f}s)", flush=True)

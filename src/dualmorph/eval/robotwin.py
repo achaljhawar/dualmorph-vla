@@ -6,11 +6,12 @@ the policy runs here. Day-0 fixes and our contracts:
 - eval seeds and instructions are frozen once, expert-filtered on the Spark (reports/robotwin_eval_seeds),
   so every condition faces the same scenes with the same words;
 - every rollout records seed, instruction and executed actions, and replays exactly;
-- evaluate_batched multiplexes K=12 resident sim subprocesses onto one shared GPU CompiledDualMorphPolicy.
+- evaluate_batched runs several simulator processes against one shared GPU policy.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import multiprocessing as mp
@@ -18,7 +19,7 @@ import os
 import queue
 import subprocess
 import tempfile
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from multiprocessing.connection import Connection, Listener, wait
@@ -36,7 +37,8 @@ from dualmorph.config import (
     ROBOTWIN_TASKS,
 )
 from dualmorph.eval import wire
-from dualmorph.eval.policy import CompiledDualMorphPolicy, Obs, Policy
+from dualmorph.eval.policy import BatchPolicy, Obs, Policy
+from dualmorph.eval.store import save_rollout
 from dualmorph.rng import Stream, make_stream
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -241,117 +243,110 @@ class _ActiveEp:
     pending_chunk: np.ndarray | None = None
 
 
+class _EpisodeQueue:
+    """Hands out episodes, keeping a simulator on its task while that task has any left: a task switch
+    costs seconds of scene loading."""
+
+    def __init__(self, jobs: Sequence[tuple[int, tuple[str, int]]]) -> None:
+        self._left: dict[str, deque[tuple[int, int]]] = defaultdict(deque)
+        for idx, (task, k) in jobs:
+            self._left[task].append((idx, k))
+
+    def take(self, task: str | None) -> tuple[int, str, int] | None:
+        if task is None or not self._left.get(task):
+            task = max(self._left, key=lambda t: len(self._left[t]), default=None)
+        if task is None or not self._left[task]:
+            return None
+        idx, k = self._left[task].popleft()
+        return idx, task, k
+
+
 def evaluate_batched(
-    policy: CompiledDualMorphPolicy,
+    policy: BatchPolicy,
     episodes: Sequence[tuple[str, int]],
-    workers: int = 12,
+    workers: int = 8,
     spp: int = ROBOTWIN_RT_SPP,
+    save_dir: Path | None = None,
 ) -> list[Rollout]:
-    """Multiplex `workers` resident RoboTwinSim subprocesses directly onto one shared GPU
-    CompiledDualMorphPolicy (Levers 06c + 07a + 09a). Zero duplicate GPU model copies."""
-    if not episodes:
-        return []
-    jobs = list(enumerate(episodes))
-    grouped = _group_by_task(jobs)
-    n_workers = min(workers, len(grouped))
-    queues: list[list[tuple[int, tuple[str, int]]]] = [[] for _ in range(n_workers)]
-    for pos, item in enumerate(grouped):
-        queues[pos % n_workers].append(item)
+    """Roll out (task, k) episodes over `workers` simulator processes sharing one policy on the GPU. Each
+    episode draws its noise from its own stream, so rollouts do not depend on `workers` or on timing.
 
-    ep_meta_cache: dict[str, list[tuple[int, str]]] = {}
-
-    def _ep_info(task: str, k: int) -> tuple[int, str]:
-        if task not in ep_meta_cache:
-            ep_meta_cache[task] = eval_episodes(task)
-        return ep_meta_cache[task][k]
-
-    sims: list[RoboTwinSim] = []
+    save_dir holds one evaluation of one checkpoint: every finished rollout is saved there, and a rerun
+    skips those. A simulator that has visited many tasks holds ~11 GB, so 12 do not fit on the Spark."""
     results: dict[int, Rollout] = {}
+    jobs = []
+
+    def path_of(task: str, k: int) -> Path | None:
+        return None if save_dir is None else save_dir / f"{task}_{k:03d}.npz"
+
+    for idx, (task, k) in enumerate(episodes):
+        path = path_of(task, k)
+        if path is not None and path.exists():
+            results[idx] = Rollout.load(path)
+        else:
+            jobs.append((idx, (task, k)))
+    episode_queue = _EpisodeQueue(jobs)
+    lists = {task: eval_episodes(task) for task in {task for _, (task, _) in jobs}}
+    sims: list[RoboTwinSim] = []
+    active: dict[int, _ActiveEp] = {}
+
+    def launch(slot: int, task: str | None) -> None:
+        nxt = episode_queue.take(task)
+        if nxt is None:
+            active.pop(slot, None)
+            return
+        idx, task, k = nxt
+        seed, instruction = lists[task][k]
+        active[slot] = _ActiveEp(idx, task, k, seed, instruction, make_stream(seed, "aloha"), [], 0)
+        sims[slot].send_reset(task, seed, k, instruction)
+
+    def finish(slot: int, m: dict[str, Any]) -> None:
+        ep = active[slot]
+        actions = np.asarray(ep.executed).reshape(-1, 14)
+        r = Rollout(ep.task, ep.k, ep.seed, ep.instruction, actions, bool(m["success"]), _digest(m))
+        path = path_of(ep.task, ep.k)
+        if path is not None:
+            save_rollout(r, path)
+        results[ep.idx] = r
+        launch(slot, ep.task)
+
     try:
-        for _ in range(n_workers):
-            s = RoboTwinSim(spp=spp)
-            s.__enter__()
-            sims.append(s)
-
-        conn_to_slot: dict[Connection, int] = {s._conn: slot for slot, s in enumerate(sims)}
-        active: dict[int, _ActiveEp] = {}
-
-        def _launch_next(slot: int) -> None:
-            if not queues[slot]:
-                active.pop(slot, None)
-                return
-            idx, (task, k) = queues[slot].pop(0)
-            seed, instruction = _ep_info(task, k)
-            active[slot] = _ActiveEp(
-                idx=idx,
-                task=task,
-                k=k,
-                seed=seed,
-                instruction=instruction,
-                stream=make_stream(seed, "aloha"),
-                executed=[],
-                last_steps=0,
-            )
-            sims[slot].send_reset(task, seed, k, instruction)
-
-        for slot in range(n_workers):
-            _launch_next(slot)
-
+        for slot in range(min(workers, len(jobs))):
+            sims.append(RoboTwinSim(spp=spp).__enter__())
+            launch(slot, None)
+        conn_to_slot = {s._conn: slot for slot, s in enumerate(sims)}
         while active:
-            wait_conns = [sims[slot]._conn for slot in active]
-            ready = wait(wait_conns, timeout=30.0)
-            if not ready:
-                if any(sims[slot]._proc.poll() is not None for slot in active):
-                    raise RuntimeError("a RoboTwin sim server exited unexpectedly")
-                continue
-            batch_slots: list[int] = []
-            batch_obs: list[Obs] = []
-            batch_streams: list[Stream] = []
+            ready = wait([sims[slot]._conn for slot in active], timeout=30.0)
+            if not ready and any(sims[slot]._proc.poll() is not None for slot in active):
+                raise RuntimeError("a RoboTwin simulator exited unexpectedly")
+            waiting: list[tuple[int, dict[str, Any]]] = []
             for conn in ready:
                 assert isinstance(conn, Connection)
                 slot = conn_to_slot[conn]
                 ep = active[slot]
-                m: dict[str, Any] = sims[slot].recv()
+                m = sims[slot].recv()
                 if ep.pending_chunk is not None:
-                    taken = int(m["steps"]) - ep.last_steps
-                    ep.executed.extend(ep.pending_chunk[:taken])
+                    ep.executed.extend(ep.pending_chunk[: int(m["steps"]) - ep.last_steps])
                     ep.pending_chunk = None
                 ep.last_steps = int(m["steps"])
                 if m["done"]:
-                    results[ep.idx] = Rollout(
-                        ep.task,
-                        ep.k,
-                        ep.seed,
-                        ep.instruction,
-                        np.asarray(ep.executed).reshape(-1, 14),
-                        bool(m["success"]),
-                        _digest(m),
-                    )
-                    _launch_next(slot)
+                    finish(slot, m)
                 else:
-                    batch_slots.append(slot)
-                    batch_obs.append(to_obs(m, ep.instruction))
-                    batch_streams.append(ep.stream)
-            if batch_obs:
-                chunks = policy.act_batch(batch_obs, batch_streams)
-                for slot, chunk in zip(batch_slots, chunks, strict=True):
-                    ep = active[slot]
-                    if len(chunk) == 0:
-                        # Policy returned empty chunk: terminate episode cleanly.
-                        results[ep.idx] = Rollout(
-                            ep.task,
-                            ep.k,
-                            ep.seed,
-                            ep.instruction,
-                            np.asarray(ep.executed).reshape(-1, 14),
-                            False,
-                            hashlib.sha256(b"").hexdigest(),
-                        )
-                        _launch_next(slot)
-                    else:
-                        ep.pending_chunk = np.asarray(chunk, dtype=np.float64)
-                        sims[slot].send_step(ep.pending_chunk)
+                    waiting.append((slot, m))
+            if not waiting:
+                continue
+            chunks = policy.act_batch(
+                [to_obs(m, active[slot].instruction) for slot, m in waiting],
+                [active[slot].stream for slot, _ in waiting],
+            )
+            for (slot, m), chunk in zip(waiting, chunks, strict=True):
+                if len(chunk) == 0:  # a policy that stops acting
+                    finish(slot, m)
+                else:
+                    active[slot].pending_chunk = out = np.asarray(chunk, dtype=np.float64)
+                    sims[slot].send_step(out)
     finally:
         for s in sims:
-            s.__exit__(None, None, None)
-    return [results[i] for i in range(len(jobs))]
+            with contextlib.suppress(OSError, EOFError):  # one dead simulator must not orphan the rest
+                s.__exit__(None, None, None)
+    return [results[i] for i in range(len(episodes))]

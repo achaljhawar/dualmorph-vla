@@ -13,10 +13,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from dualmorph.config import EMBODIMENTS, Embodiment
+from dualmorph.config import EMBODIMENTS, ROBOTWIN_RT_DENOISER, ROBOTWIN_RT_SPP, Embodiment
 from dualmorph.eval.open_loop import open_loop_errors
 from dualmorph.eval.robotwin import RoboTwinSim
 from dualmorph.models.policy import Policy
+from dualmorph.models.vision import feature_key
 from dualmorph.trainer import StepBatch
 
 
@@ -42,6 +43,12 @@ def rerender(sim: RoboTwinSim, task: str, episode_id: str, seed: int, actions: n
         if t + 1 < len(actions) and not m["done"]:
             frames.append(np.stack([m[c] for c in cams]))
     return Rerender(task, episode_id, np.stack(frames), bool(m["success"]))
+
+
+def spark_feature_key() -> str:
+    """Key of the Spark render cache: feature_key() plus the renderer settings, so a cache rendered at
+    another sample count is refused."""
+    return f"{feature_key()}|robotwin-{ROBOTWIN_RT_DENOISER}-{ROBOTWIN_RT_SPP}spp"
 
 
 def render_gap_penalty(

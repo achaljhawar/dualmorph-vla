@@ -37,11 +37,18 @@ class Policy(Protocol):
         ...
 
 
+@runtime_checkable
+class BatchPolicy(Protocol):
+    """What evaluate_batched drives: one chunk per waiting episode, noise drawn from that episode's stream."""
+
+    def act_batch(self, obs_list: Sequence[Obs], streams: Sequence[Stream]) -> list[np.ndarray]: ...
+
+
 class CompiledDualMorphPolicy:
     """Fast compiled bf16 evaluator wrapper for a trained DualMorph Policy (Levers 07 & 16b).
 
-    Supports both single-episode `Policy` (`reset` + `act`) and batched `act_batch(obs_list, streams)`
-    for parallel sim servers. Compiles `prefix_kv` (default) and single-step `velocity`
+    Supports both single-episode `Policy` (`reset` + `act`) and `act_batch(obs_list, streams)` for
+    parallel sim servers. Compiles `prefix_kv` (default) and single-step `velocity`
     (`reduce-overhead`) under `torch.no_grad()` to avoid PyTorch 2.14 inference_mode TLS conflicts.
     """
 
@@ -69,9 +76,11 @@ class CompiledDualMorphPolicy:
         self._tok_cache: dict[str, tuple[Tensor, Tensor]] = {}
         self._stream: Stream = make_stream(0, embodiment)
 
-        use_bf16 = self.device.type == "cuda"
-        self.dtype = torch.bfloat16 if use_bf16 else torch.float32
-        self.model = copy.deepcopy(model).to(device=self.device, dtype=self.dtype).eval()
+        self.dtype = torch.bfloat16 if self.device.type == "cuda" else torch.float32
+        self.model = copy.deepcopy(model).to(self.device).eval()
+        # As in training: bf16 parameters only. Casting the whole module would also round the rotary table.
+        for p in self.model.parameters():
+            p.data = p.data.to(self.dtype)
         self._use_compile = compile_model and self.device.type == "cuda"
         if self._use_compile:
             self._prefix_kv = torch.compile(self.model.prefix_kv, mode="default")
@@ -98,43 +107,37 @@ class CompiledDualMorphPolicy:
             torch.stack([p[1] for p in pairs]).to(self.device),
         )
 
-    def _sample_a0(self, streams: Sequence[Stream]) -> Tensor:
-        da = EMBODIMENTS[self.embodiment].action_dim
-        rows = [torch.randn((H_MAX, da), generator=s.torch, dtype=torch.float32) for s in streams]
-        return torch.stack(rows).to(device=self.device, dtype=self.dtype)
-
     def act_batch(self, obs_list: Sequence[Obs], streams: Sequence[Stream]) -> list[np.ndarray]:
-        """Predict raw action chunks for a batch of live simulator observations."""
-        b = len(obs_list)
-        if b == 0:
-            return []
+        """Raw action chunks for several live episodes, one forward pass each. Batching them together made
+        an action depend on which simulators happened to be waiting, so no evaluation repeated; and mixed
+        batch sizes were no faster (2026-12-10: 36 ms per ALOHA observation alone, 60+ ms batched)."""
+        return [self._act(o, s) for o, s in zip(obs_list, streams, strict=True)]
+
+    def _act(self, obs: Obs, stream: Stream) -> np.ndarray:
         spec = EMBODIMENTS[self.embodiment]
-        v = spec.n_views
-        # Encode all (b * v) camera frames in one batched SigLIP pass.
-        imgs = np.stack([img for o in obs_list for img in o.images], axis=0)
-        with torch.no_grad():
-            feats = self._vision_encode(imgs).to(device=self.device, dtype=self.dtype).unflatten(0, (b, v))
-            view_mask = torch.ones((b, v), dtype=torch.bool, device=self.device)
-            ids, text_mask = self._tokenize([o.instruction for o in obs_list])
+        cuda = self.device.type == "cuda"
+        with torch.no_grad(), torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=cuda):
+            feats = self._vision_encode(np.stack(obs.images)).to(device=self.device, dtype=self.dtype)[None]
+            ids, text_mask = self._tokenize([obs.instruction])
+            view_mask = torch.ones((1, spec.n_views), dtype=torch.bool, device=self.device)
             prefix = PrefixInputs(features=feats, view_mask=view_mask, ids=ids, text_mask=text_mask)
-            states = np.stack([encode(o.state, self.state_stats) for o in obs_list]).astype(np.float32)
-            state_t = torch.from_numpy(states).to(device=self.device, dtype=self.dtype)
-            a0 = self._sample_a0(streams)
-            time_mask = torch.zeros((b, H_MAX), dtype=torch.bool, device=self.device)
+            state = torch.from_numpy(encode(obs.state, self.state_stats).astype(np.float32))[None].to(self.device)
+            a0 = torch.randn((1, H_MAX, spec.action_dim), generator=stream.torch).to(self.device)
+            time_mask = torch.zeros((1, H_MAX), dtype=torch.bool, device=self.device)
             time_mask[:, : spec.horizon] = True
 
             kv, valid = self._prefix_kv(prefix)
             if self._use_compile:
                 # Clone KV buffers so reduce-overhead CUDA graphs never alias across steps.
-                kv = [(k.clone(), val.clone()) for k, val in kv]
+                kv = [(k.clone(), v.clone()) for k, v in kv]
 
-            def _vel(a: Tensor, tau: Tensor) -> Tensor:
+            def velocity(a: Tensor, tau: Tensor) -> Tensor:
                 if self._use_compile:
                     torch.compiler.cudagraph_mark_step_begin()
-                return self._velocity(self.embodiment, kv, valid, state_t, a, tau.to(self.dtype), time_mask)
+                return self._velocity(self.embodiment, kv, valid, state, a, tau, time_mask)
 
-            pred = euler(_vel, a0, self.euler_steps)[:, : spec.horizon].float().cpu().numpy()
-        return [decode(pred[i], self.action_stats) for i in range(b)]
+            pred = euler(velocity, a0, self.euler_steps)[0, : spec.horizon].float().cpu().numpy()
+        return decode(pred, self.action_stats)
 
     def act(self, obs: Obs) -> np.ndarray:
         return self.act_batch([obs], [self._stream])[0]

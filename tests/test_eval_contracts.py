@@ -242,7 +242,7 @@ def test_render_gap_penalty_computed_on_spark_rerendered_heldout_frames():
     from dualmorph.data.features import FeatureCache
     from dualmorph.data.heldout import HeldOutSet
     from dualmorph.data.loaders import TrainingSet
-    from dualmorph.eval.render_gap import render_gap_penalty
+    from dualmorph.eval.render_gap import render_gap_penalty, spark_feature_key
     from dualmorph.models.vision import feature_key
     from dualmorph.train import load_policy, load_tokenizer, to_step_batch
 
@@ -259,7 +259,7 @@ def test_render_gap_penalty_computed_on_spark_rerendered_heldout_frames():
     idx = np.arange(min(len(hs), 32))
     tok = load_tokenizer()
     dataset = to_step_batch(hs.batch(idx, FeatureCache(FEATURE_ROOT, "aloha", feature_key())), tok, "cuda")
-    spark = to_step_batch(hs.batch(idx, FeatureCache(SPARK_FEATURE_ROOT, "aloha", feature_key())), tok, "cuda")
+    spark = to_step_batch(hs.batch(idx, FeatureCache(SPARK_FEATURE_ROOT, "aloha", spark_feature_key())), tok, "cuda")
     assert not torch.equal(dataset.prefix.features, spark.prefix.features)  # really re-rendered
     cfg = TrainConfig(name="g", routing="coupled", topology="specialist", embodiments=("aloha",), seed=0, steps=1)
     policy = load_policy(cfg, "cuda")

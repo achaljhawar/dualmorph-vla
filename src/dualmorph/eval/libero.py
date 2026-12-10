@@ -4,7 +4,7 @@
 - observations come in the training orientation (rot180, via LeRobot's canonical_observation);
 - the start state is a pure function of (suite, task, init id), so every condition faces the same scenes;
 - Lever 08: skips discarded intra-chunk camera renders (`pop_cam_obs`), reuses per-task envs with
-  `hard_reset=True`, and supports `spawn` parallel workers (100% byte-identical pixels and digests).
+  `hard_reset=True`, and supports `spawn` parallel workers (same states and, up to renderer noise, same pixels).
 """
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ from lerobot.sim.integrations.libero import LiberoEnv, canonical_observation  # 
 from libero.libero import benchmark  # noqa: E402
 
 from dualmorph.config import EMBODIMENTS  # noqa: E402
-from dualmorph.eval.policy import CompiledDualMorphPolicy, Obs, Policy  # noqa: E402
+from dualmorph.eval.policy import BatchPolicy, Obs, Policy  # noqa: E402
+from dualmorph.eval.store import save_rollout  # noqa: E402
 from dualmorph.rng import Stream, make_stream  # noqa: E402
 
 
@@ -318,15 +319,29 @@ def _batched_sim_worker(
 
 
 def evaluate_batched(
-    policy: CompiledDualMorphPolicy,
+    policy: BatchPolicy,
     episodes: Sequence[tuple[str, int, int]],
     workers: int = 12,
     episode_length: int | None = None,
+    save_dir: Path | None = None,
 ) -> list[Rollout]:
-    """Multiplex `workers` CPU/EGL LIBERO workers onto one shared GPU CompiledDualMorphPolicy."""
-    if not episodes:
-        return []
-    jobs = list(enumerate(episodes))
+    """Multiplex `workers` CPU/EGL LIBERO workers onto one shared GPU policy. Each episode draws its noise
+    from its own stream, so rollouts do not depend on `workers` or on timing.
+
+    save_dir holds one evaluation of one checkpoint: every finished rollout is saved there, and a rerun
+    skips those."""
+    results: dict[int, Rollout] = {}
+    jobs = []
+
+    def path_of(suite: str, task_id: int, init_state_id: int) -> Path | None:
+        return None if save_dir is None else save_dir / f"{suite}_{task_id}_{init_state_id:03d}.npz"
+
+    for idx, episode in enumerate(episodes):
+        path = path_of(*episode)
+        if path is not None and path.exists():
+            results[idx] = Rollout.load(path)
+        else:
+            jobs.append((idx, episode))
     grouped = _group_by_task(jobs)
     n_workers = min(workers, len(grouped))
     buckets: list[list[tuple[int, tuple[str, int, int]]]] = [[] for _ in range(n_workers)]
@@ -344,7 +359,6 @@ def evaluate_batched(
         conns.append(parent_c)
         procs.append(p)
 
-    results: dict[int, Rollout] = {}
     streams: dict[Connection, Stream] = {}
     active: set[Connection] = set(conns)
     try:
@@ -359,9 +373,12 @@ def evaluate_batched(
             pending_streams: list[Stream] = []
             for c in ready:
                 assert isinstance(c, Connection)
-                # Drain any start/done control messages until an obs or exit arrives.
+                # Drain what has already arrived; never wait here, or one worker's reset stalls them all.
                 while True:
-                    msg = c.recv()
+                    try:
+                        msg = c.recv()
+                    except EOFError:
+                        raise RuntimeError("a batched LIBERO eval worker died") from None
                     tag = msg[0]
                     if tag == "start":
                         streams[c] = make_stream(int(msg[2]), "franka")
@@ -371,12 +388,16 @@ def evaluate_batched(
                         pending_streams.append(streams[c])
                         break
                     elif tag == "done":
-                        results[int(msg[1])] = msg[2]
-                        if not c.poll():
-                            break
+                        r = msg[2]
+                        path = path_of(r.suite, r.task_id, r.init_state_id)
+                        if path is not None:
+                            save_rollout(r, path)
+                        results[int(msg[1])] = r
                     elif tag == "exit":
                         active.discard(c)
                         c.close()
+                        break
+                    if not c.poll():
                         break
             if pending_obs:
                 chunks = policy.act_batch(pending_obs, pending_streams)
@@ -389,4 +410,4 @@ def evaluate_batched(
             p.join(timeout=120)
             if p.is_alive():
                 p.terminate()
-    return [results[i] for i in range(len(jobs))]
+    return [results[i] for i in range(len(episodes))]

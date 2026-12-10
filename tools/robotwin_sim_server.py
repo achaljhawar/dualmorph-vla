@@ -6,16 +6,14 @@ ray-tracing sample count from RT_SPP (dualmorph.config.ROBOTWIN_RT_SPP, path_dep
 Episode loop semantics follow RoboTwin's eval (scripts/eval_policy_xpolicylab.py): actions are qpos
 targets taken one by one; an episode ends on eval_success or at the task's step limit.
 
-Gold Standard free optimizations (Lever 06, 100% byte-identical pixels & qpos):
+Free optimizations (Lever 06; tests/test_batched_eval.py checks the frames against the Phase-2 server):
 - Skip unused GPU CuroboPlanner init in qpos eval (65.8x faster setup, zero cuRobo VRAM contention).
 - Suppress redundant _update_render() calls on physics substeps inside take_action() (9,601 -> 9/ep).
-- Replace transforms3d.quaternions.mat2quat (np.linalg.eigh) with exact closed-form Shepperd formula.
-- Reuse env.now_obs when take_action() already captured the terminal frame on eval_success.
 """
 
 from __future__ import annotations
 
-import math
+import gc
 import os
 import sys
 from multiprocessing.connection import Client
@@ -75,37 +73,6 @@ def _patch_no_curobo() -> None:
     Robot.set_planner = _fast_set_planner
 
 
-def _fast_mat2quat(mat: np.ndarray) -> np.ndarray:
-    """Exact closed-form Shepperd rotation-matrix -> unit quaternion (w >= 0), avoiding np.linalg.eigh."""
-    m00, m01, m02 = float(mat[0, 0]), float(mat[0, 1]), float(mat[0, 2])
-    m10, m11, m12 = float(mat[1, 0]), float(mat[1, 1]), float(mat[1, 2])
-    m20, m21, m22 = float(mat[2, 0]), float(mat[2, 1]), float(mat[2, 2])
-    tr = m00 + m11 + m22
-    if tr > 0.0:
-        s = math.sqrt(tr + 1.0) * 2.0
-        q = np.array([0.25 * s, (m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s], dtype=np.float64)
-    elif m00 > m11 and m00 > m22:
-        s = math.sqrt(1.0 + m00 - m11 - m22) * 2.0
-        q = np.array([(m21 - m12) / s, 0.25 * s, (m01 + m10) / s, (m02 + m20) / s], dtype=np.float64)
-    elif m11 > m22:
-        s = math.sqrt(1.0 + m11 - m00 - m22) * 2.0
-        q = np.array([(m02 - m20) / s, (m01 + m10) / s, 0.25 * s, (m12 + m21) / s], dtype=np.float64)
-    else:
-        s = math.sqrt(1.0 + m22 - m00 - m11) * 2.0
-        q = np.array([(m10 - m01) / s, (m02 + m20) / s, (m12 + m21) / s, 0.25 * s], dtype=np.float64)
-    if q[0] < 0.0:
-        q = -q
-    return q
-
-
-def _patch_mat2quat() -> None:
-    import transforms3d as t3d
-    import transforms3d.quaternions as tq
-
-    tq.mat2quat = _fast_mat2quat
-    t3d.quaternions.mat2quat = _fast_mat2quat
-
-
 def _drop_unused_cameras(env) -> None:
     """RoboTwin ray-traces every static camera on each get_obs; the policy reads only CAMS. Dropping
     front_camera leaves the CAMS pixels byte-identical and cuts get_obs 87 -> 64 ms on the GB10
@@ -116,32 +83,25 @@ def _drop_unused_cameras(env) -> None:
     cams.static_camera_name = [cams.static_camera_name[i] for i in keep]
 
 
-def _install_skip_render_hook(env) -> list[bool]:
-    """Suppress redundant _update_render() inside take_action() without double-wrapping on reuse."""
-    in_ta: list[bool] = getattr(env, "_dm_in_ta", [False])
-    if (
-        not hasattr(env, "_dm_orig_update_render")
-        and not getattr(env, "crazy_random_light", False)
-        and not getattr(env, "render_freq", 0)
-    ):
-        orig_upd = env._update_render
-        env._dm_orig_update_render = orig_upd
-        env._dm_in_ta = in_ta
+def _patch_skip_render() -> list[bool]:
+    """Suppress _update_render() while the returned flag holds True (inside take_action): get_obs renders
+    afresh. Patched on the class: a wrapper stored on each env forms a reference cycle through its scene,
+    and the simulators then kept every task they had ever loaded (2026-12-10: 12 of them used 121 GB)."""
+    from envs._base_task import Base_Task
 
-        def _wrapped_upd() -> None:
-            if not in_ta[0]:
-                orig_upd()
+    in_take_action = [False]
+    update_render = Base_Task._update_render
 
-        env._update_render = _wrapped_upd
-    in_ta[0] = False
-    return in_ta
+    def _update_render(self) -> None:
+        if not in_take_action[0] or getattr(self, "crazy_random_light", False) or getattr(self, "render_freq", 0):
+            update_render(self)
+
+    Base_Task._update_render = _update_render
+    return in_take_action
 
 
-def _obs(env, *, reuse_success_obs: bool = False) -> dict:
-    if reuse_success_obs and env.eval_success and getattr(env, "now_obs", None) is not None:
-        o = env.now_obs
-    else:
-        o = env.get_obs()
+def _obs(env) -> dict:
+    o = env.get_obs()
     msg = {c: np.ascontiguousarray(o["observation"][c]["rgb"]) for c in CAMS}
     msg["state"] = np.asarray(o["joint_action"]["vector"], dtype=np.float32)
     msg["success"] = bool(env.eval_success)
@@ -153,10 +113,9 @@ def _obs(env, *, reuse_success_obs: bool = False) -> dict:
 def main(address: str) -> None:
     _patch_spp()
     _patch_no_curobo()
-    _patch_mat2quat()
+    in_ta = _patch_skip_render()
     conn = Client(address, family="AF_UNIX")
     env, task = None, None
-    in_ta: list[bool] = [False]
     while True:
         m = wire.recv(conn)
         if m["cmd"] == "reset":
@@ -164,13 +123,14 @@ def main(address: str) -> None:
             if env is not None:
                 env.close_env(clear_cache=not same_task)
             if not same_task:
+                env = None
+                gc.collect()  # SAPIEN scenes sit in reference cycles; Python rarely collects them by itself
                 task = m["task"]
                 env = getattr(rc.importlib.import_module(f"envs.{task}"), task)()
             assert env is not None
             env.setup_demo(now_ep_num=m["k"], seed=m["seed"], is_test=True, **rc.build_args(task))
             env.set_instruction(instruction=m["instruction"])
             _drop_unused_cameras(env)
-            in_ta = _install_skip_render_hook(env)
             wire.send(conn, _obs(env))
         elif m["cmd"] == "step":
             assert env is not None
@@ -182,7 +142,7 @@ def main(address: str) -> None:
                     in_ta[0] = False
                 if env.eval_success or env.take_action_cnt >= env.step_lim:
                     break
-            wire.send(conn, _obs(env, reuse_success_obs=True))
+            wire.send(conn, _obs(env))
         elif m["cmd"] == "close":
             if env is not None:
                 env.close_env()

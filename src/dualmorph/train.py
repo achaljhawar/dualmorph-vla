@@ -493,8 +493,11 @@ def run(
 
     seen: dict[Embodiment, int] = dict.fromkeys(cfg.embodiments, 0)
     start_step = _apply_frozen_prefix_branch(cfg, trainer, hashes, branch_from or (), seen)
-    for _ in range(start_step):
+    for s in range(start_step):  # a full run would have drawn these training and H4 diagnostic batches
         next(order)
+        if s % cfg.diag_every == 0:
+            next(diag_order)
+            next(diag_order)
     guard = NonfiniteGuard(device)
     dump_dir = save_dir or Path(".")
     clipped: dict[str, torch.Tensor] = {}
