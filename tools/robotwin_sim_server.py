@@ -9,7 +9,6 @@ targets taken one by one; an episode ends on eval_success or at the task's step 
 Gold Standard free optimizations (Lever 06, 100% byte-identical pixels & qpos):
 - Skip unused GPU CuroboPlanner init in qpos eval (65.8x faster setup, zero cuRobo VRAM contention).
 - Suppress redundant _update_render() calls on physics substeps inside take_action() (9,601 -> 9/ep).
-- Deduplicate Robot._entity_qf passive-force calls (8x -> 1x per scene.step()).
 - Replace transforms3d.quaternions.mat2quat (np.linalg.eigh) with exact closed-form Shepperd formula.
 - Reuse env.now_obs when take_action() already captured the terminal frame on eval_success.
 """
@@ -117,29 +116,25 @@ def _drop_unused_cameras(env) -> None:
     cams.static_camera_name = [cams.static_camera_name[i] for i in keep]
 
 
-def _install_step_hooks(env) -> tuple[list[bool], set[int]]:
-    """Install byte-identical _update_render suppression and _entity_qf dedup on an initialized env."""
-    in_ta = [False]
-    qf_done: set[int] = set()
-    if not getattr(env, "crazy_random_light", False) and not getattr(env, "render_freq", 0):
+def _install_skip_render_hook(env) -> list[bool]:
+    """Suppress redundant _update_render() inside take_action() without double-wrapping on reuse."""
+    in_ta: list[bool] = getattr(env, "_dm_in_ta", [False])
+    if (
+        not hasattr(env, "_dm_orig_update_render")
+        and not getattr(env, "crazy_random_light", False)
+        and not getattr(env, "render_freq", 0)
+    ):
         orig_upd = env._update_render
+        env._dm_orig_update_render = orig_upd
+        env._dm_in_ta = in_ta
 
         def _wrapped_upd() -> None:
-            qf_done.clear()
             if not in_ta[0]:
                 orig_upd()
 
         env._update_render = _wrapped_upd
-
-        def _fast_entity_qf(entity) -> None:
-            eid = id(entity)
-            if eid in qf_done:
-                return
-            qf_done.add(eid)
-            entity.set_qf(entity.compute_passive_force(gravity=True, coriolis_and_centrifugal=True))
-
-        env.robot._entity_qf = _fast_entity_qf
-    return in_ta, qf_done
+    in_ta[0] = False
+    return in_ta
 
 
 def _obs(env, *, reuse_success_obs: bool = False) -> dict:
@@ -162,7 +157,6 @@ def main(address: str) -> None:
     conn = Client(address, family="AF_UNIX")
     env, task = None, None
     in_ta: list[bool] = [False]
-    qf_done: set[int] = set()
     while True:
         m = wire.recv(conn)
         if m["cmd"] == "reset":
@@ -176,12 +170,11 @@ def main(address: str) -> None:
             env.setup_demo(now_ep_num=m["k"], seed=m["seed"], is_test=True, **rc.build_args(task))
             env.set_instruction(instruction=m["instruction"])
             _drop_unused_cameras(env)
-            in_ta, qf_done = _install_step_hooks(env)
+            in_ta = _install_skip_render_hook(env)
             wire.send(conn, _obs(env))
         elif m["cmd"] == "step":
             assert env is not None
             for a in m["actions"]:
-                qf_done.clear()
                 in_ta[0] = True
                 try:
                     env.take_action(np.asarray(a, dtype=np.float64), action_type="qpos")
