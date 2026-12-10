@@ -106,6 +106,7 @@ class FusedBF16MasterAdamW(torch.optim.Optimizer):
     @torch.no_grad()
     def step_with_clip(self, clip_norm: float) -> tuple[dict[str, Tensor], dict[str, Tensor]]:
         """Fused per-group L2 grad clip + AdamW update with zero host sync."""
+        self._step_count = getattr(self, "_step_count", 0) + 1
         norms: dict[str, Tensor] = {}
         clips: dict[str, Tensor] = {}
         for idx, g in enumerate(self.param_groups):

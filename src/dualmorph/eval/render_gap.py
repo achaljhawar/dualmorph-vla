@@ -45,9 +45,15 @@ def rerender(sim: RoboTwinSim, task: str, episode_id: str, seed: int, actions: n
 
 
 def render_gap_penalty(
-    policy: Policy, e: Embodiment, dataset: StepBatch, spark: StepBatch, frame_keys: Sequence[str], k: int = 8
+    policy: Policy,
+    e: Embodiment,
+    dataset: StepBatch,
+    spark: StepBatch,
+    frame_keys: Sequence[str],
+    k: int = 8,
+    steps: int = 10,
 ) -> float:
     """G = open-loop error on the Spark twins minus on the dataset frames: same frames, same K draws."""
-    on_spark = open_loop_errors(policy, e, spark, frame_keys, k).mean()
-    on_dataset = open_loop_errors(policy, e, dataset, frame_keys, k).mean()
+    on_spark = open_loop_errors(policy, e, spark, frame_keys, k, steps=steps).mean()
+    on_dataset = open_loop_errors(policy, e, dataset, frame_keys, k, steps=steps).mean()
     return (on_spark - on_dataset).item()

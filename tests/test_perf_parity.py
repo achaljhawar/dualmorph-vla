@@ -207,3 +207,81 @@ def _to_cuda(sb: StepBatch) -> StepBatch:
         actions=sb.actions.cuda(),
         time_mask=sb.time_mask.cuda(),
     )
+
+
+def test_open_loop_kv_reuse_matches_predict_chunk_exact():
+    """Lever 07b & 16b: cached prefix_kv in open_loop_errors matches calling predict_chunk k times."""
+    from dualmorph.config import EMBODIMENTS, H_MAX
+    from dualmorph.eval.open_loop import open_loop_errors
+    from dualmorph.rng import openloop_noise
+
+    pol = tiny_policy("specialist", ("aloha",), seed=0)
+    b = tiny_batch("aloha", b=3, seed=5).step_batch()
+    keys = ["t/ep0/0", "t/ep0/1", "t/ep0/2"]
+    for steps in (10, 4):
+        fast = open_loop_errors(pol, "aloha", b, keys, k=4, seed=0, steps=steps)
+        h, da = EMBODIMENTS["aloha"].horizon, EMBODIMENTS["aloha"].action_dim
+        mask = b.time_mask[:, :h, None].expand(-1, -1, da)
+        ref_rows = []
+        for j in range(4):
+            a0 = openloop_noise(0, j, keys, H_MAX, da)
+            pred = pol.predict_chunk("aloha", b.prefix, b.state, a0, steps=steps)
+            sq = torch.where(mask, (pred.float() - b.actions[:, :h].float()) ** 2, 0.0)
+            ref_rows.append(sq.sum((1, 2)) / mask.sum((1, 2)).clamp(min=1))
+        torch.testing.assert_close(fast, torch.stack(ref_rows), atol=1e-6, rtol=1e-6)
+
+
+def test_compiled_eval_policy_matches_predict_chunk_and_batched():
+    """Lever 07a & 16b: CompiledDualMorphPolicy matches Policy.predict_chunk for single & batched obs."""
+    from dualmorph.config import EMBODIMENTS, H_MAX
+    from dualmorph.data.normalize import QuantileStats, decode, encode
+    from dualmorph.eval.policy import CompiledDualMorphPolicy, Obs
+    from dualmorph.rng import make_stream
+    from tests._tiny import D_VLM, IMG_TOKENS
+
+    pol = tiny_policy("specialist", ("franka",), seed=0)
+    s_stats = QuantileStats(q01=np.zeros(8, np.float32), q99=np.ones(8, np.float32))
+    a_stats = QuantileStats(q01=-np.ones(7, np.float32), q99=np.ones(7, np.float32))
+    tok = _FakeTokenizer()
+
+    def fake_vision(imgs: np.ndarray) -> torch.Tensor:
+        # Deterministic per-image encoding from pixel values.
+        b = imgs.shape[0]
+        vals = torch.from_numpy(imgs[:, 0, 0, 0].astype(np.float32) / 255.0)
+        return vals[:, None, None].expand(b, IMG_TOKENS, D_VLM).clone()
+
+    for steps in (10, 4):
+        wrapped = CompiledDualMorphPolicy(
+            pol,
+            fake_vision,
+            tok,
+            "franka",
+            s_stats,
+            a_stats,
+            device="cpu",
+            euler_steps=steps,
+            compile_model=False,
+        )
+        obs_list = [
+            Obs(
+                images=(np.full((8, 8, 3), 20 + 10 * i, np.uint8), np.full((8, 8, 3), 50 + 10 * i, np.uint8)),
+                state=np.full(8, 0.1 * (i + 1), np.float32),
+                instruction=f"task {i}",
+            )
+            for i in range(3)
+        ]
+        streams = [make_stream(10 + i, "franka") for i in range(3)]
+        batched = wrapped.act_batch(obs_list, streams)
+        for i, o in enumerate(obs_list):
+            wrapped.reset(10 + i)
+            single = wrapped.act(o)
+            np.testing.assert_allclose(batched[i], single, atol=1e-5, rtol=1e-5)
+            # Compare against raw Policy.predict_chunk directly.
+            s_ref = make_stream(10 + i, "franka")
+            a0 = torch.randn((1, H_MAX, EMBODIMENTS["franka"].action_dim), generator=s_ref.torch)
+            feats = fake_vision(np.stack(o.images))[None]
+            ids, tmask = wrapped._tokenize([o.instruction])
+            pref = PrefixInputs(feats, torch.ones((1, 2), dtype=torch.bool), ids, tmask)
+            st = torch.from_numpy(encode(o.state, s_stats)[None].astype(np.float32))
+            ref = decode(pol.predict_chunk("franka", pref, st, a0, steps=steps)[0].numpy(), a_stats)
+            np.testing.assert_allclose(single, ref, atol=1e-5, rtol=1e-5)
