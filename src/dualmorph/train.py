@@ -10,9 +10,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import queue
 import subprocess
 import sys
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Iterator, Mapping
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,7 @@ from dualmorph.config import (
     FEATURE_ROOT,
     H_MAX,
     MAX_INSTRUCTION_TOKENS,
+    MAX_INSTRUCTION_TOKENS_BY_EMB,
     N_TRAIN_FRAMES,
     N_VLM_LAYERS,
     Embodiment,
@@ -72,22 +75,147 @@ def load_tokenizer() -> Any:
     return AutoTokenizer.from_pretrained(VLM_ID, revision=VLM_REVISION)
 
 
-def to_step_batch(b: dict[str, Any], tokenizer: Any, device: str | torch.device) -> StepBatch:
-    """A TrainingSet.batch (with features) -> model inputs on device; instructions tokenised here."""
-    tok = tokenizer(
-        b["instruction"], padding="max_length", truncation=True, max_length=MAX_INSTRUCTION_TOKENS, return_tensors="pt"
-    )  # fixed length: static shapes for torch.compile
+class TokenCache:
+    """Memoises fixed-length tokenisation per unique instruction string (exact match to tokenizer)."""
+
+    def __init__(self, tokenizer: Any) -> None:
+        self._tok = tokenizer
+        self._cache: dict[tuple[int, str], tuple[torch.Tensor, torch.Tensor]] = {}
+
+    def encode(self, instructions: list[str], max_length: int) -> tuple[torch.Tensor, torch.Tensor]:
+        missing = [txt for txt in dict.fromkeys(instructions) if (max_length, txt) not in self._cache]
+        if missing:
+            tok = self._tok(missing, padding="max_length", truncation=True, max_length=max_length, return_tensors="pt")
+            ids_t, mask_t = tok["input_ids"], tok["attention_mask"].bool()
+            for row, txt in enumerate(missing):
+                self._cache[(max_length, txt)] = (ids_t[row].clone(), mask_t[row].clone())
+        pairs = [self._cache[(max_length, txt)] for txt in instructions]
+        return torch.stack([p[0] for p in pairs]), torch.stack([p[1] for p in pairs])
+
+
+def _pin_step_batch(sb: StepBatch) -> StepBatch:
+    p = sb.prefix
     return StepBatch(
         prefix=PrefixInputs(
-            features=b["features"].to(device, non_blocking=True),
-            view_mask=torch.from_numpy(b["view_mask"]).to(device),
-            ids=tok["input_ids"].to(device),
-            text_mask=tok["attention_mask"].bool().to(device),
+            features=p.features.pin_memory(),
+            view_mask=p.view_mask.pin_memory(),
+            ids=p.ids.pin_memory(),
+            text_mask=p.text_mask.pin_memory(),
         ),
-        state=torch.from_numpy(b["state"]).to(device),
-        actions=torch.from_numpy(b["actions"]).to(device),
-        time_mask=torch.from_numpy(b["time_mask"]).to(device),
+        state=sb.state.pin_memory(),
+        actions=sb.actions.pin_memory(),
+        time_mask=sb.time_mask.pin_memory(),
     )
+
+
+def _move_step_batch(sb: StepBatch, device: str | torch.device, *, non_blocking: bool = True) -> StepBatch:
+    p = sb.prefix
+    return StepBatch(
+        prefix=PrefixInputs(
+            features=p.features.to(device, non_blocking=non_blocking),
+            view_mask=p.view_mask.to(device, non_blocking=non_blocking),
+            ids=p.ids.to(device, non_blocking=non_blocking),
+            text_mask=p.text_mask.to(device, non_blocking=non_blocking),
+        ),
+        state=sb.state.to(device, non_blocking=non_blocking),
+        actions=sb.actions.to(device, non_blocking=non_blocking),
+        time_mask=sb.time_mask.to(device, non_blocking=non_blocking),
+    )
+
+
+def to_step_batch(
+    b: dict[str, Any],
+    tokenizer: Any,
+    device: str | torch.device,
+    *,
+    max_length: int = MAX_INSTRUCTION_TOKENS,
+    token_cache: TokenCache | None = None,
+    pin: bool = False,
+) -> StepBatch:
+    """A TrainingSet.batch (with features) -> model inputs on device; instructions tokenised here."""
+    if token_cache is not None:
+        ids, text_mask = token_cache.encode(b["instruction"], max_length)
+    else:
+        tok = tokenizer(
+            b["instruction"], padding="max_length", truncation=True, max_length=max_length, return_tensors="pt"
+        )  # fixed length: static shapes for torch.compile
+        ids, text_mask = tok["input_ids"], tok["attention_mask"].bool()
+    cpu_sb = StepBatch(
+        prefix=PrefixInputs(
+            features=b["features"],
+            view_mask=torch.from_numpy(b["view_mask"]),
+            ids=ids,
+            text_mask=text_mask,
+        ),
+        state=torch.from_numpy(b["state"]),
+        actions=torch.from_numpy(b["actions"]),
+        time_mask=torch.from_numpy(b["time_mask"]),
+    )
+    if pin:
+        cpu_sb = _pin_step_batch(cpu_sb)
+    if str(device) == "cpu":
+        return cpu_sb
+    return _move_step_batch(cpu_sb, device, non_blocking=True)
+
+
+class _BatchPrefetcher:
+    """Single background worker prefetching CPU batches (exact sampler order) with pinned H2D."""
+
+    def __init__(
+        self,
+        order: Iterator[dict[str, np.ndarray]],
+        total_steps: int,
+        build_cpu: Callable[[dict[str, np.ndarray]], dict[Embodiment, StepBatch]],
+        device: str | torch.device,
+        *,
+        maxsize: int = 4,
+    ) -> None:
+        self._device = device
+        self._q: queue.Queue[tuple[dict[str, np.ndarray], dict[Embodiment, StepBatch]] | BaseException | None] = (
+            queue.Queue(maxsize=maxsize)
+        )
+        self._stop = threading.Event()
+
+        def _worker() -> None:
+            try:
+                for _ in range(total_steps):
+                    if self._stop.is_set():
+                        return
+                    idx = next(order)
+                    cpu_batches = build_cpu(idx)
+                    while not self._stop.is_set():
+                        try:
+                            self._q.put((idx, cpu_batches), timeout=0.1)
+                            break
+                        except queue.Full:
+                            continue
+            except BaseException as exc:
+                self._q.put(exc)
+            finally:
+                self._q.put(None)
+
+        self._thread = threading.Thread(target=_worker, name="dualmorph-prefetch", daemon=True)
+        self._thread.start()
+
+    def next_batch(self) -> tuple[dict[str, np.ndarray], dict[Embodiment, StepBatch]]:
+        item = self._q.get()
+        if isinstance(item, BaseException):
+            raise item
+        if item is None:
+            raise StopIteration
+        idx, cpu_batches = item
+        if str(self._device) == "cpu":
+            return idx, cpu_batches
+        return idx, {e: _move_step_batch(sb, self._device, non_blocking=True) for e, sb in cpu_batches.items()}
+
+    def close(self) -> None:
+        self._stop.set()
+        while True:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                break
+        self._thread.join(timeout=5.0)
 
 
 def dashboard_scalars(rec: Mapping[str, Any]) -> dict[str, float]:
@@ -234,9 +362,34 @@ def run(
     order = paired_batches(sizes, cfg.seed, cfg.batch_per_embodiment)
     diag_order = paired_batches(sizes, cfg.seed, cfg.batch_per_embodiment, stream="diag")
     tokenizer = load_tokenizer()
+    tok_cache = TokenCache(tokenizer)
+    use_cuda = torch.device(device).type == "cuda"
 
-    def load(idx: dict[str, np.ndarray]) -> dict[str, StepBatch]:
-        return {e: to_step_batch(sets[e].batch(idx[e], caches[e]), tokenizer, device) for e in cfg.embodiments}
+    def load_cpu(idx: dict[str, np.ndarray]) -> dict[Embodiment, StepBatch]:
+        return {
+            e: to_step_batch(
+                sets[e].batch(idx[e], caches[e], compact_views=True),
+                tokenizer,
+                "cpu",
+                max_length=MAX_INSTRUCTION_TOKENS_BY_EMB[e],
+                token_cache=tok_cache,
+                pin=use_cuda,
+            )
+            for e in cfg.embodiments
+        }
+
+    def load(idx: dict[str, np.ndarray]) -> dict[Embodiment, StepBatch]:
+        return {
+            e: to_step_batch(
+                sets[e].batch(idx[e], caches[e], compact_views=True),
+                tokenizer,
+                device,
+                max_length=MAX_INSTRUCTION_TOKENS_BY_EMB[e],
+                token_cache=tok_cache,
+                pin=use_cuda,
+            )
+            for e in cfg.embodiments
+        }
 
     seen = dict.fromkeys(cfg.embodiments, 0)
     guard = NonfiniteGuard(device)
@@ -244,31 +397,35 @@ def run(
     clipped: dict[str, torch.Tensor] = {}
     window = 0
     steps = cfg.steps if max_steps is None else max_steps
-    for step in range(steps):
-        diag_step = step % cfg.diag_every == 0
-        h4: dict[str, torch.Tensor] = {}
-        if diag_step:  # probe at the weights this step starts from, on the diagnostic stream's batches
-            d1, d2 = load(next(diag_order)), load(next(diag_order))
-            h4 = trainer.probe({e: (d1[e], d2[e]) for e in cfg.embodiments})  # type: ignore[index]
-        idx: dict[str, np.ndarray] = next(order)
-        out = trainer.train_step(load(idx))  # type: ignore[arg-type]
-        for e in cfg.embodiments:
-            seen[e] += len(idx[e])
-        guard.update(step, out, idx)
-        for k, v in out.items():
-            if k.startswith("clipped_"):
-                clipped[k] = clipped.get(k, torch.zeros_like(v)) + v
-        window += 1
-        if diag_step or step == steps - 1:
-            guard.check(dump_dir)
-            rec = {k: float(v) for k, v in out.items() if not k.startswith("clipped_")}
-            rec |= {k.replace("clipped_", "clip_frac_"): float(v) / window for k, v in clipped.items()}
-            rec |= {k: v.tolist() for k, v in h4.items()}
-            emit({"step": step, **rec})
-            clipped, window = {}, 0
-        if save_dir is not None and step + 1 in cfg.checkpoints:
-            guard.check(dump_dir)  # never write a poisoned checkpoint
-            save_checkpoint(save_dir, step + 1, cfg, meta, trainer, seen)
+    prefetch = _BatchPrefetcher(order, steps, load_cpu, device)
+    try:
+        for step in range(steps):
+            diag_step = step % cfg.diag_every == 0
+            h4: dict[str, torch.Tensor] = {}
+            if diag_step:  # probe at the weights this step starts from, on the diagnostic stream's batches
+                d1, d2 = load(next(diag_order)), load(next(diag_order))
+                h4 = trainer.probe({e: (d1[e], d2[e]) for e in cfg.embodiments})
+            idx, step_batches = prefetch.next_batch()
+            out = trainer.train_step(step_batches)
+            for e in cfg.embodiments:
+                seen[e] += len(idx[e])
+            guard.update(step, out, idx)
+            for k, v in out.items():
+                if k.startswith("clipped_"):
+                    clipped[k] = clipped.get(k, torch.zeros_like(v)) + v
+            window += 1
+            if diag_step or step == steps - 1:
+                guard.check(dump_dir)
+                rec = {k: float(v) for k, v in out.items() if not k.startswith("clipped_")}
+                rec |= {k.replace("clipped_", "clip_frac_"): float(v) / window for k, v in clipped.items()}
+                rec |= {k: v.tolist() for k, v in h4.items()}
+                emit({"step": step, **rec})
+                clipped, window = {}, 0
+            if save_dir is not None and step + 1 in cfg.checkpoints:
+                guard.check(dump_dir)  # never write a poisoned checkpoint
+                save_checkpoint(save_dir, step + 1, cfg, meta, trainer, seen)
+    finally:
+        prefetch.close()
     guard.check(dump_dir)
     if max_steps is None:
         expected = {e: cfg.samples_seen(e) for e in cfg.embodiments}

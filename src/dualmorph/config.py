@@ -79,6 +79,9 @@ H_MAX: Final = max(s.horizon for s in EMBODIMENTS.values())
 # 01a §3 (fixed 2026-12-09): the expert reads the first 16 of SmolVLM2's 32 text layers.
 N_VLM_LAYERS: Final = 16
 MAX_INSTRUCTION_TOKENS: Final = 48  # SmolVLA's tokenizer_max_length
+# Gold Standard (01a §3, 2026-12-10): Franka (LIBERO) instructions are <= 21 tokens across all
+# 1,585 train episodes; static 24 + 2 views = 152 prefix tokens (vs 240 for ALOHA, mathematically identical).
+MAX_INSTRUCTION_TOKENS_BY_EMB: Final[dict[Embodiment, int]] = {"franka": 24, "aloha": 48}
 
 _REPO = Path(__file__).resolve().parents[2]
 DATA_ROOTS: Final = {"franka": _REPO / "data/libero_hfvla", "aloha": _REPO / "data/robotwin/extracted"}

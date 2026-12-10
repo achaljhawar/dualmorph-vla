@@ -30,6 +30,8 @@ def frame_batch(
     state_stats: QuantileStats,
     action_stats: QuantileStats,
     features: FeatureCache | None = None,
+    *,
+    compact_views: bool = False,
 ) -> dict:
     state, actions, time_mask, instruction = [], [], [], []
     for ep, t in frames:
@@ -40,15 +42,17 @@ def frame_batch(
         time_mask.append(mask)
         instruction.append(phrasing(ep, t))
     n = len(frames)
+    n_views = EMBODIMENTS[embodiment].n_views
+    v_slots = n_views if compact_views else V_MAX
     out = {
         "state": np.stack(state).astype(np.float32),
         "actions": np.stack(actions).astype(np.float32).reshape(n, H_MAX, -1),
         "time_mask": np.stack(time_mask),
         "instruction": instruction,
-        "view_mask": np.tile(np.arange(V_MAX) < EMBODIMENTS[embodiment].n_views, (n, 1)),
+        "view_mask": np.tile(np.arange(v_slots) < n_views, (n, 1)),
     }
     if features is not None:
-        out["features"] = torch.zeros((n, V_MAX, 64, 960), dtype=torch.bfloat16)
+        out["features"] = torch.zeros((n, v_slots, 64, 960), dtype=torch.bfloat16)
         for row, (ep, t) in enumerate(frames):
             f = features.get(ep.task, ep.episode_id, t)
             out["features"][row, : len(f)] = f

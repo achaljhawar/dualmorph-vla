@@ -44,6 +44,10 @@ class TrainingSet:
     def episode_of(self, i: int) -> tuple[str, str]:
         return self.frame_of(i)[:2]
 
-    def batch(self, indices: np.ndarray, features: FeatureCache | None = None) -> dict:
+    def batch(
+        self, indices: np.ndarray, features: FeatureCache | None = None, *, compact_views: bool = False
+    ) -> dict:
         frames = [(self._episodes[self._episode[i]], int(self._t[i])) for i in indices]
-        return frame_batch(self.embodiment, frames, self.state_stats, self.action_stats, features)
+        return frame_batch(
+            self.embodiment, frames, self.state_stats, self.action_stats, features, compact_views=compact_views
+        )
