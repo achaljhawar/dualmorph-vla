@@ -35,3 +35,8 @@ def test_a_command_is_stopped_before_the_machine_runs_out_of_memory(tmp_path, mo
     start = time.monotonic()
     assert not run_job([sys.executable, "-c", "import time; time.sleep(60)"], tmp_path / "x.log")
     assert time.monotonic() - start < 30 and "out of memory" in (tmp_path / "x.log").read_text()
+
+
+def test_commands_do_not_depend_on_the_model_hub(tmp_path):
+    check = "import os; raise SystemExit(os.environ.get('HF_HUB_OFFLINE') != '1')"
+    assert run_job([sys.executable, "-c", check], tmp_path / "x.log")

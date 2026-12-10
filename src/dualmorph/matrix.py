@@ -76,7 +76,7 @@ class Matrix:
         (self.root / "evals" / "h1.json").write_text(json.dumps(verdict, indent=1) + "\n")
         self.note(f"H1: interference in {', '.join(found) or 'neither body'}")
         if not found:
-            self.note("skipping the expert-first block (01a §7)")
+            self.note("skipping the expert-first block (01a §5)")
         complete = self.block(self.plan.expert_first_block(found))
         complete &= self.block(self.plan.exploratory_block())
         (self.root / "evals" / "report.json").write_text(json.dumps(report(self.results), indent=1) + "\n")

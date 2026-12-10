@@ -33,7 +33,8 @@ def _attempt(cmd: Sequence[str], log: Path) -> int | str:
     with log.open("a") as out:
         out.write(f"\n=== {datetime.now():%Y-%m-%d %H:%M:%S} {' '.join(cmd)}\n")
         out.flush()
-        proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        env = {**os.environ, "HF_HUB_OFFLINE": "1"}  # all is cached; the hub being down must not matter
+        proc = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         try:
             while proc.poll() is None:
                 if available_gb() < MIN_AVAILABLE_GB:
