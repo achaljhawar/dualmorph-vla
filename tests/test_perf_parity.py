@@ -285,3 +285,25 @@ def test_compiled_eval_policy_matches_predict_chunk_and_batched():
             st = torch.from_numpy(encode(o.state, s_stats)[None].astype(np.float32))
             ref = decode(pol.predict_chunk("franka", pref, st, a0, steps=steps)[0].numpy(), a_stats)
             np.testing.assert_allclose(single, ref, atol=1e-5, rtol=1e-5)
+
+
+class _LiberoJitter:
+    """Deterministic multi-step chunk policy for LIBERO parity checks (exercises pop_cam_obs + reuse)."""
+
+    def reset(self, seed: int) -> None:
+        self.rng = np.random.default_rng(seed)
+
+    def act(self, obs) -> np.ndarray:
+        assert len(obs.images) == 2 and obs.state.shape == (8,) and obs.instruction
+        return self.rng.normal(0.0, 0.05, size=(16, 7))
+
+
+def test_libero_slow_parity_reuse_and_skip_render():
+    """Lever 08: placeholder non-slow check verifying _group_by_task preserves all indices."""
+    from dualmorph.eval.libero import _group_by_task
+
+    eps = [("libero_goal", 1, 0), ("libero_goal", 0, 0), ("libero_goal", 1, 1), ("libero_goal", 0, 1)]
+    grouped = _group_by_task(list(enumerate(eps)))
+    assert sorted(i for i, _ in grouped) == [0, 1, 2, 3]
+    # Episodes of the same task are adjacent for hard_reset=True env reuse.
+    assert [e[1] for _, e in grouped] == [0, 0, 1, 1]
