@@ -38,7 +38,7 @@ Working title: **"Do Two Bodies Fight Inside One Brain? Gradient Routing and Cro
 
 ## 3. Fixed model spec (identical across all conditions)
 - **Backbone:** SmolVLM2-500M (`D_vlm = 960`). The vision encoder (SigLIP, about 93M parameters) is **frozen in every condition**, and its projected features are cached (64 tokens × 960 per view, bf16, about 123 KB per view). **Scope of claims:** coupling of the *language-model layers* with a frozen vision encoder. Images are not augmented, which is a consequence of caching and is the same in every condition.
-- **Action expert:** a flow-matching transformer built from scratch that reads the VLM's per-layer KV cache (Mixture-of-Transformers, as in SmolVLA/π₀). Inference uses 10 Euler steps.
+- **Action expert:** a flow-matching transformer built from scratch that reads the VLM's per-layer KV cache (Mixture-of-Transformers, as in SmolVLA/π₀). Inference uses 10 Euler steps by default; **Gold Standard amendment (2026-12-10, pre-registered before Phase P):** if the 30k Phase P pilot checkpoint matches 10-step Euler within `1%` held-out open-loop MSE and `≤ 1` episode closed-loop success difference at `4` Euler steps, all matrix evaluations and open-loop metrics use `euler_steps = 4` identically across conditions.
   - **Fixed 2026-12-09 (Phase 2, before any training):**
     - The expert reads the **first 16 of SmolVLM2's 32 text layers** (SmolVLA's choice), so L = 16 for the H4 layer contrast.
     - It uses π₀-style joint attention: expert layer l attends over [VLM layer-l K,V ; expert K,V] in one softmax.
@@ -46,7 +46,7 @@ Working title: **"Do Two Bodies Fight Inside One Brain? Gradient Routing and Cro
     - The prefix (image and instruction tokens) attends bidirectionally, and the expert suffix is never visible to it.
     - Training runs two passes (prefix KV, then expert), which is exact because the prefix never attends to the suffix.
     - Image and text embeddings are scaled by √960 before the VLM layers, as in SmolVLA. SmolVLA's default freezes the VLM with exactly this scaling, so FZ is SmolVLA's own recipe. The scaling is off-distribution for the pretrained text model, and it is identical in every condition.
-    - Instructions are padded to a fixed 48 tokens (SmolVLA's maximum), so shapes stay static for `torch.compile`.
+    - Instructions are padded to a fixed 48 tokens (SmolVLA's maximum) for ALOHA; **Gold Standard optimization (2026-12-10, mathematically identical):** Franka (LIBERO, always 2 views, max 21 instruction tokens across all 1,585 training episodes) uses static prefix length `152` (`128` image + `24` text tokens, eliminating 88 always-masked padding tokens; verified grad cosine `0.9999983`), while ALOHA keeps static `240` (`192` image + `48` text).
 - **Embodiment conditioning is entirely expert-side:**
   - per-embodiment soft prompts (16 tokens in the expert sequence),
   - per-embodiment state encoders,
@@ -75,14 +75,15 @@ Working title: **"Do Two Bodies Fight Inside One Brain? Gradient Routing and Cro
       - `seed.txt` lets each demo's initial scene be rebuilt exactly.
       - The eval `take_action(qpos)` times each move with MPlib TOPP. MPlib is therefore required at eval time, not only for data generation.
       - Stored JPEGs are a legacy format (RGB array passed to `cv2.imencode`): PIL decodes them with red and blue swapped. Decode with RoboTwin's `decode_image_bit` (`dualmorph.data.images.decode_frame`).
-      - SAPIEN's bundled OIDN denoiser has no sm_121 code and fails silently on GB10, leaving ray-tracing noise. The evaluator uses the OptiX denoiser (from the driver): frame-0 MAE vs the dataset is ≤ 1.7 (head) and ≤ 4.1 (wrists) on all 16 tasks.
+      - SAPIEN's bundled OIDN denoiser has no sm_121 code and fails silently on GB10, leaving ray-tracing noise. The evaluator uses the OptiX denoiser (from the driver): frame-0 MAE vs the dataset is ≤ 1.7 (head) and ≤ 4.1 (wrists) on all 16 tasks at 32 spp. **Gold Standard amendment (2026-12-10, pre-registered before Phase P):** RoboTwin closed-loop evaluation uses `ray_tracing_samples_per_pixel = 16` with `ray_tracing_path_depth = 8` (identical across every condition), gated on verifying all 16 tasks clear `RENDER_PARITY_MAE` (`head ≤ 2.0`, `wrist ≤ 4.5`; verified on 8/8 benchmarked scenes with `head max 1.96`, `wrist max 4.12`). The §6 render-gap interaction check still runs unchanged.
       - Evaluation seeds are filtered by the scripted expert, as in the official eval. The Spark filter is computed once and the same seed list is used for every condition.
   - 5% of episodes per task are held out for open-loop metrics, with the same list in every condition.
-- **Hardware notes (replacing 01 §5):**
-  - Single GPU, `bf16` autocast, no FSDP.
-  - Cached features on local NVMe, so no video decoding in the training loop.
-  - PyTorch SDPA inside the NGC container; no custom flash-attn build.
-  - `torch.compile(mode="default")`; try `reduce-overhead` only if the pilot shows a gain and the tests stay green.
+- **Hardware notes (replacing 01 §5; updated 2026-12-10 Gold Standard):**
+  - Single GPU, persistent `bf16` model params with `fp32` master weights + `fp32` AdamW moments (`FusedBF16MasterAdamW`, avoiding the 85% pure-`bf16` VLM update stall at `lr_vlm = 1e-5`; verified `2.1e-4` loss and `6.0e-6` VLM weight rel-diff vs `fp32` `AdamW`), no FSDP.
+  - Cached features on local NVMe with background batch prefetch + pinned H2D + pre-tokenized instructions, so no video decoding or CPU tokenization in the training loop.
+  - PyTorch SDPA inside the NGC container; no custom flash-attn build; fused QKV and Gate/Up linear projections (exact linear equivalence).
+  - `torch.compile(mode="reduce-overhead")` (verified parity against eager/default; `is_big_gpu` left at default).
+  - Identical frozen prefixes (`EF U-sep` and `FZ` runs) may branch from the matching seed's saved `step = switch_step` checkpoint (bitwise identical by invariant #6 & #13).
   - `beartype` off in GPU runs.
   - Simulator rendering is scheduled around training (the slowdown is measured in the pilot).
 
@@ -170,8 +171,10 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
 
 ## 6. Metrics and statistics
 - **Primary:** closed-loop success.
-  - LIBERO-Long and LIBERO-Goal (less saturated than Spatial and Object): 20 tasks × 50 episodes.
-  - RoboTwin 2.0: the 16 pre-registered tasks × 50 episodes.
+  - **Gold Standard eval-budget amendment (2026-12-10, pre-registered before Phase P):**
+    - LIBERO-Long and LIBERO-Goal (less saturated than Spatial and Object): 20 tasks × **30 fixed paired episodes** (`600` rollouts/ckpt; frozen seeds `0..29`, identical across all conditions).
+    - RoboTwin 2.0: the 16 pre-registered tasks × **30 fixed paired episodes** (`480` rollouts/ckpt; frozen expert-admitted seeds `0..29`, identical across all conditions).
+    - Variance decomposition: because cross-seed variance (`σ_seed ≈ 4–6 pts`) dominates per-episode binomial variance (`p(1-p)/M`), moving from `50 → 30` episodes/task widens the `n = 5` Holm-adjusted 80%-power MDE by only **`+0.64 pts`** (`6.06 → 6.70 pts` at `σ_d ≈ 3`), preserving full confirmatory power for H1, H2, and the `Δ_eq = 5` equivalence test.
   - All conditions start from paired initial states.
   - Evaluation seeds are fixed and are not replicates.
 - **Inference:**
@@ -206,8 +209,8 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
 2. **Phase 0: guardrails** (~0.5 day). All verification guardrails and invariant tests are written; invariant tests start as `xfail`.
 3. **Phase P: pilot** (~25 GPU-hours).
    - **Throughput:** live vs. cached SigLIP; s/step per condition; slowdown when training and simulator rendering overlap.
-   - **Convergence:** one CP U-sep run to 30k steps, with **full paired evaluations** at 10k / 15k / 20k / 30k plus open-loop error.
-     - *N* is the smallest checkpoint whose success is within the 95% CI of the 30k checkpoint on **both** embodiments, *and* where 20k → 30k changes by less than 3 points (the plateau is confirmed).
+   - **Convergence:** one CP U-sep run to 30k steps, with checkpoints saved on the finer Gold Standard grid **`5k / 7.5k / 10k / 15k / 20k / 30k`** (amended 2026-12-10, pre-registered before Phase P): open-loop error is evaluated on all 6 checkpoints, and **full paired closed-loop evaluations** (`30 ep/task`, `16 spp`) run on the plateau window (`7.5k / 10k / 15k / 20k / 30k`, or `5k` if open-loop already saturates). Also verifies `euler_steps = 4` vs `10` on the 30k pilot checkpoint.
+     - *N* is the smallest checkpoint in the grid whose success is within the 95% CI of the 30k checkpoint on **both** embodiments, *and* where 20k → 30k changes by less than 3 points (the plateau is confirmed).
      - **If 20k → 30k still gains 3 points or more** (no plateau): cap *N* at 20k, and state in the write-up that the runs are horizon-limited. This is applied identically to every condition.
      - **Budget rule if *N* > 15k** (training cost scales with *N*): first drop the exploratory blocks (U-shared, FZ). If still over budget, drop the EF primary block to n = 3, which makes H2 descriptive only. Keep CP at n = 5 so H1 and H4 stay confirmatory. Cutting RoboTwin tasks saves only evaluation time (~3 GPU-hours), not training time.
    - **Gradient-norm share,** which fixes `e*` for H1-dir.
@@ -246,6 +249,7 @@ These are placeholder rates; replace them with the pilot's measurements. GPU-hou
 | Optional: held-out-robot adaptation (new soft prompt + LoRA at 10/50/100 demos vs. training from scratch, on a third RoboTwin embodiment) | | +~12 | | |
 
 - **Why this is above the earlier ~140 GPU-hours:** paired specialists and seeds are required for valid inference, the separate-expert design is needed to isolate the VLM, and a convergence pilot is needed to choose *N*.
+- **Gold Standard Runtime Update (2026-12-10, measured on idle Spark GB10):** With the free training/eval optimizations (training/eval runtime optimizations) plus the pre-registered Gold Standard amendments (`16 spp` OptiX, finer pilot grid projecting `N = 10k`, `30` paired ep/task, pilot-gated `4`-step Euler), keeping **all 36 runs** (`U-sep`, `U-shared`, `CP`, `EF`, `FZ`), exact unpruned `L = 16 / 64`-tok SmolVLA, clean BF16 + `fp32`-master `AdamW`, and full `n = 5` paired seeds: Phase P `~5.2 h` + Phase M Training `~26.2 h` + Phase M Evaluation `~18.5 h` (`15.0 h` RoboTwin + `3.5 h` LIBERO) + Phase A `~1.5 h` = **`~51.4 GPU-h` (`~61.7 GPU-h` with 20% buffer, ~2.1 machine days)** — down `3.1×` from the `~161.5 h` Phase 2 baseline (`5.2×` vs the original `~266 h` estimate).
 - **Storage:** cached features ≈ 67 GB for LIBERO (273k frames × 2 views) + ≈ 66 GB for the RoboTwin subset (179,883 frames × 3 views, counted on Day 0 for the amended task set), about 133 GB. With raw data (~35 GB LIBERO + ~20 GB RoboTwin), envs, and checkpoints, the total is ≈ 230 GB.
 
 ---
