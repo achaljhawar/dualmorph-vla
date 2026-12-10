@@ -27,15 +27,14 @@ from typing import Any, TextIO
 import numpy as np
 import torch
 
+from dualmorph.batch import TokenCache, move_step_batch, to_step_batch
 from dualmorph.config import (
     DATA_ROOTS,
     EMBODIMENTS,
     FEATURE_ROOT,
     H_MAX,
-    MAX_INSTRUCTION_TOKENS,
     MAX_INSTRUCTION_TOKENS_BY_EMB,
     N_TRAIN_FRAMES,
-    N_VLM_LAYERS,
     Embodiment,
     TrainConfig,
     assert_matched_design,
@@ -43,9 +42,8 @@ from dualmorph.config import (
 from dualmorph.data.features import FeatureCache
 from dualmorph.data.loaders import TrainingSet
 from dualmorph.data.sampler import paired_batches
-from dualmorph.models.policy import ExpertSpec, Policy, PrefixInputs
-from dualmorph.models.vision import VLM_ID, VLM_REVISION, feature_key
-from dualmorph.models.vlm import VLMPrefix
+from dualmorph.models.pretrained import load_policy, load_tokenizer
+from dualmorph.models.vision import feature_key
 from dualmorph.optim import FusedBF16MasterAdamW
 from dualmorph.trainer import StepBatch, Trainer
 
@@ -67,110 +65,6 @@ def provenance(cfg: TrainConfig) -> dict[str, object]:
         "config_hash": cfg.config_hash(),
         "uv_lock_hash": hashlib.sha256(lock.read_bytes()).hexdigest()[:16] if lock.exists() else None,
     }
-
-
-def load_policy(cfg: TrainConfig, device: str | torch.device) -> Policy:
-    """SmolVLM2's first N_VLM_LAYERS text layers (fp32 master weights) + fresh experts for cfg."""
-    from transformers import AutoModelForImageTextToText
-
-    vlm = AutoModelForImageTextToText.from_pretrained(VLM_ID, revision=VLM_REVISION, dtype=torch.float32)
-    prefix = VLMPrefix.from_text_model(vlm.model.text_model, N_VLM_LAYERS)
-    return Policy(prefix, cfg.topology, cfg.embodiments, ExpertSpec(), seed=cfg.seed).to(device)
-
-
-def load_tokenizer() -> Any:
-    from transformers import AutoTokenizer
-
-    return AutoTokenizer.from_pretrained(VLM_ID, revision=VLM_REVISION)
-
-
-class TokenCache:
-    """Memoises fixed-length tokenisation per unique instruction string (exact match to tokenizer).
-    The prefetcher and the H4 probe share it from two threads, and a Hugging Face fast tokenizer keeps its
-    padding length as state: unlocked, one thread's length lands in the other's tokens."""
-
-    def __init__(self, tokenizer: Any) -> None:
-        self._tok = tokenizer
-        self._cache: dict[tuple[int, str], tuple[torch.Tensor, torch.Tensor]] = {}
-        self._lock = threading.Lock()
-
-    def encode(self, instructions: list[str], max_length: int) -> tuple[torch.Tensor, torch.Tensor]:
-        with self._lock:
-            missing = [txt for txt in dict.fromkeys(instructions) if (max_length, txt) not in self._cache]
-            if missing:
-                tok = self._tok(
-                    missing, padding="max_length", truncation=True, max_length=max_length, return_tensors="pt"
-                )
-                ids_t, mask_t = tok["input_ids"], tok["attention_mask"].bool()
-                for row, txt in enumerate(missing):
-                    self._cache[(max_length, txt)] = (ids_t[row].clone(), mask_t[row].clone())
-            pairs = [self._cache[(max_length, txt)] for txt in instructions]
-        return torch.stack([p[0] for p in pairs]), torch.stack([p[1] for p in pairs])
-
-
-def _pin_step_batch(sb: StepBatch) -> StepBatch:
-    p = sb.prefix
-    return StepBatch(
-        prefix=PrefixInputs(
-            features=p.features.pin_memory(),
-            view_mask=p.view_mask.pin_memory(),
-            ids=p.ids.pin_memory(),
-            text_mask=p.text_mask.pin_memory(),
-        ),
-        state=sb.state.pin_memory(),
-        actions=sb.actions.pin_memory(),
-        time_mask=sb.time_mask.pin_memory(),
-    )
-
-
-def _move_step_batch(sb: StepBatch, device: str | torch.device, *, non_blocking: bool = True) -> StepBatch:
-    p = sb.prefix
-    return StepBatch(
-        prefix=PrefixInputs(
-            features=p.features.to(device, non_blocking=non_blocking),
-            view_mask=p.view_mask.to(device, non_blocking=non_blocking),
-            ids=p.ids.to(device, non_blocking=non_blocking),
-            text_mask=p.text_mask.to(device, non_blocking=non_blocking),
-        ),
-        state=sb.state.to(device, non_blocking=non_blocking),
-        actions=sb.actions.to(device, non_blocking=non_blocking),
-        time_mask=sb.time_mask.to(device, non_blocking=non_blocking),
-    )
-
-
-def to_step_batch(
-    b: dict[str, Any],
-    tokenizer: Any,
-    device: str | torch.device,
-    *,
-    max_length: int = MAX_INSTRUCTION_TOKENS,
-    token_cache: TokenCache | None = None,
-    pin: bool = False,
-) -> StepBatch:
-    """A TrainingSet.batch (with features) -> model inputs on device; instructions tokenised here."""
-    if token_cache is not None:
-        ids, text_mask = token_cache.encode(b["instruction"], max_length)
-    else:
-        tok = tokenizer(
-            b["instruction"], padding="max_length", truncation=True, max_length=max_length, return_tensors="pt"
-        )  # fixed length: static shapes for torch.compile
-        ids, text_mask = tok["input_ids"], tok["attention_mask"].bool()
-    cpu_sb = StepBatch(
-        prefix=PrefixInputs(
-            features=b["features"],
-            view_mask=torch.from_numpy(b["view_mask"]),
-            ids=ids,
-            text_mask=text_mask,
-        ),
-        state=torch.from_numpy(b["state"]),
-        actions=torch.from_numpy(b["actions"]),
-        time_mask=torch.from_numpy(b["time_mask"]),
-    )
-    if pin:
-        cpu_sb = _pin_step_batch(cpu_sb)
-    if str(device) == "cpu":
-        return cpu_sb
-    return _move_step_batch(cpu_sb, device, non_blocking=True)
 
 
 class _BatchPrefetcher:
@@ -221,7 +115,7 @@ class _BatchPrefetcher:
         idx, cpu_batches = item
         if str(self._device) == "cpu":
             return idx, cpu_batches
-        return idx, {e: _move_step_batch(sb, self._device, non_blocking=True) for e, sb in cpu_batches.items()}
+        return idx, {e: move_step_batch(sb, self._device, non_blocking=True) for e, sb in cpu_batches.items()}
 
     def close(self) -> None:
         self._stop.set()
@@ -566,6 +460,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--pair", nargs="*", default=[], help="specialist configs this unified run is compared with")
     ap.add_argument("--resume", action="store_true", help="continue runs/<name> if it was interrupted")
+    ap.add_argument("--runs", type=Path, default=RUNS, help="directory that holds the runs")
     a = ap.parse_args(argv)
 
     cfg = TrainConfig.from_yaml(a.config)
@@ -594,7 +489,7 @@ def main(argv: list[str] | None = None) -> int:
     if prov["dirty"] or prov["git_sha"] is None:
         print("refusing to train: commit first (dirty tree or no commit)", file=sys.stderr)
         return 2
-    run(cfg, save_dir=RUNS / cfg.name, dashboard=True, resume=a.resume)
+    run(cfg, save_dir=a.runs / cfg.name, dashboard=True, resume=a.resume)
     return 0
 
 

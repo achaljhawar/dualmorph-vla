@@ -123,6 +123,11 @@ ROBOTWIN_RT_DENOISER: Final = "optix"
 # 30 fixed paired episodes/task widens n=5 Holm MDE by +0.64 pts; finer pilot grid 5k..30k.
 ROBOTWIN_RT_SPP: Final = 16
 EVAL_EPISODES_PER_TASK: Final = 30
+# Closed-loop LIBERO tasks (01a §6): Long and Goal, less saturated than Spatial and Object.
+LIBERO_EVAL_SUITES: Final = ("libero_goal", "libero_10")
+LIBERO_TASKS_PER_SUITE: Final = 10
+OPEN_LOOP_DRAWS: Final = 8  # fixed noise draws per held-out frame (01a §6)
+OPEN_LOOP_EVERY: Final = 4  # every 4th held-out frame: neighbours are 1/20 s apart and say the same thing
 PILOT_CHECKPOINTS: Final[tuple[int, ...]] = (5000, 7500, 10000, 15000, 20000)
 # Frame-0 render-parity tolerances (mean abs error, 0-255 RGB), set from Day-0 measurements.
 RENDER_PARITY_MAE: Final = {"aloha": {"head": 2.0, "wrist": 4.5}}

@@ -18,6 +18,7 @@ import torch
 # that embodiment's expert modules; "init" initialises shared expert modules (U-shared trunk).
 # "<e>_diag" orders the H4 diagnostic batches and "diag" draws their flow noise (01 §7.6).
 # "openloop" draws the K fixed noise draws of the open-loop error, one per (draw, frame) (01a §5-§6).
+# "bootstrap" resamples episodes for a checkpoint's success interval (01a §6).
 _STREAM_IDS = {
     "franka": 1,
     "aloha": 2,
@@ -29,6 +30,7 @@ _STREAM_IDS = {
     "aloha_diag": 32,
     "diag": 99,
     "openloop": 41,
+    "bootstrap": 51,
     "init": 7,
 }
 # pi0 / SmolVLA: t ~ 0.999 * Beta(1.5, 1) + 0.001 with noise at t = 1, which weights the noisy end.

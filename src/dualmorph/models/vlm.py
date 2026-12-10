@@ -110,6 +110,31 @@ class VLMPrefix(nn.Module):
         return x.unflatten(-1, (-1, self.head_dim)).transpose(1, 2)
 
 
+@torch.inference_mode()
+def copy_into(prefix: VLMPrefix, lm: LlamaModel) -> None:
+    """Put a (fine-tuned) prefix's weights back into the full text model it was cut from. What the prefix
+    never had, the rest of its last layer and all later layers, stays pretrained."""
+
+    def split(fused: nn.Linear, projs: tuple[nn.Linear, ...]) -> None:
+        for piece, proj in zip(fused.weight.split([p.out_features for p in projs]), projs, strict=True):
+            proj.weight.copy_(piece)
+
+    lm.embed_tokens.load_state_dict(prefix.embed_tokens.state_dict())
+    kept = cast(list[_FusedVLMLayer], prefix.layers)
+    for fused, full in zip(kept, cast(list[LlamaDecoderLayer], lm.layers), strict=False):
+        attn, mlp = full.self_attn, full.mlp
+        q, k, v = (cast(nn.Linear, x) for x in (attn.q_proj, attn.k_proj, attn.v_proj))
+        full.input_layernorm.load_state_dict(fused.input_layernorm.state_dict())
+        if fused.is_last:
+            split(fused.kv_proj, (k, v))
+            return
+        split(fused.qkv_proj, (q, k, v))
+        split(fused.gate_up_proj, (cast(nn.Linear, mlp.gate_proj), cast(nn.Linear, mlp.up_proj)))
+        attn.o_proj.load_state_dict(fused.o_proj.state_dict())
+        mlp.down_proj.load_state_dict(fused.down_proj.state_dict())
+        full.post_attention_layernorm.load_state_dict(fused.post_attention_layernorm.state_dict())
+
+
 def route_kv(kv: list[KV], mode: str) -> list[KV]:
     """The only stop-gradient on the VLM -> expert path (01 §7.1). mode: "frozen" or "coupled".
 

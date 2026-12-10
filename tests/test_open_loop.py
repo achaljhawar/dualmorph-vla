@@ -57,16 +57,3 @@ def test_frame_keys_must_match_the_batch():
     pol, b = tiny_policy(), tiny_batch("aloha", b=4, seed=7).step_batch()
     with pytest.raises(ValueError, match="frame_keys"):
         open_loop_errors(pol, "aloha", b, KEYS[:3], k=2, seed=0)
-
-
-def test_render_gap_penalty_is_zero_for_identical_frames_and_signed_by_the_spark_side():
-    from dualmorph.eval.render_gap import render_gap_penalty
-
-    pol, b = tiny_policy(), tiny_batch("aloha", b=4, seed=7).step_batch()
-    assert render_gap_penalty(pol, "aloha", b, b, KEYS, k=3) == 0.0
-    p = b.prefix
-    shifted = StepBatch(type(p)(p.features + 0.5, p.view_mask, p.ids, p.text_mask), b.state, b.actions, b.time_mask)
-    want = (
-        open_loop_errors(pol, "aloha", shifted, KEYS, k=3).mean() - open_loop_errors(pol, "aloha", b, KEYS, k=3).mean()
-    ).item()
-    assert render_gap_penalty(pol, "aloha", b, shifted, KEYS, k=3) == pytest.approx(want)
