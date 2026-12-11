@@ -2,14 +2,17 @@
 
 import dataclasses
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from scipy import stats
 
 from dualmorph import analysis
 from dualmorph.analysis import Results, conflict, detectable_effect, gradient_sums, holm, lower_bound, t_test
+from dualmorph.config import ROBOTWIN_CHANCE_TASKS, ROBOTWIN_TASKS
 from dualmorph.plan import Plan
 
 PLAN = Plan(steps=100, euler_steps=10, e_star="aloha", warmup_steps=40, ef_ramp_steps=10)
@@ -40,7 +43,7 @@ def test_holm():
 
 
 def test_lower_bound_is_one_sided():
-    assert lower_bound([-6.0, -4.0, -5.0, -7.0, -3.0]) == pytest.approx(-5 - 2.1318 * 0.70711, abs=1e-3)
+    assert lower_bound([-6.0, -4.0, -5.0, -7.0, -3.0], 0.05) == pytest.approx(-5 - 2.1318 * 0.70711, abs=1e-3)
 
 
 def test_detectable_effect():
@@ -93,6 +96,88 @@ def test_a_significant_gain_is_not_interference_and_counts_as_safe(tmp_path):
     assert out["direction"]["observed"] == "aloha"
 
 
+def test_tasks_that_luck_can_pass_do_not_count():
+    tasks = {"open_microwave": [True] * 30, "stack_blocks_two": [False] * 20 + [True] * 10}
+    assert analysis.success_rate(tasks) == pytest.approx(100 / 3)
+    assert analysis.success_rate_all_tasks(tasks) == pytest.approx(200 / 3)
+    assert analysis.success_rate({"libero_goal/0": [True, False]}) == 50.0
+
+
+def test_the_main_aloha_score_is_11_of_the_16_tasks():
+    assert len(analysis.main_tasks({t: [True] for t in ROBOTWIN_TASKS})) == 11
+    assert len(ROBOTWIN_TASKS) == 16 and set(ROBOTWIN_CHANCE_TASKS) < set(ROBOTWIN_TASKS)
+
+
+def _coupled(root: Path, seeds: Sequence[int], aloha: Sequence[float]) -> None:
+    for k, d in zip(seeds, aloha, strict=True):
+        _write(root, f"cp_sf_s{k}", {"franka": 60.0})
+        _write(root, f"cp_sa_s{k}", {"aloha": 60.0})
+        _write(root, f"cp_usep_s{k}", {"franka": 60.0, "aloha": 60.0 + d})
+
+
+NOISY = (-12.0, 4.0, -10.0, 3.0, -9.0)  # mean -4.8, sd 7.6: p = 0.23
+
+
+def test_an_inconclusive_h1_waits_for_the_extra_seeds_and_then_uses_all_ten(tmp_path):
+    r = Results(PLAN, tmp_path)
+    _coupled(tmp_path, PLAN.seeds, NOISY)
+    verdict, pending = analysis.h1_decision(r)
+    assert pending and analysis.inconclusive(verdict)
+    _coupled(tmp_path, PLAN.extra_seeds[:4], [-10.0, -9.0, -11.0, -10.0])
+    assert analysis.h1_decision(r)[1]  # four of the five are not enough
+    _coupled(tmp_path, PLAN.extra_seeds[4:], [-10.0])
+    verdict, pending = analysis.h1_decision(r)
+    assert not pending and verdict["interference"] == ["aloha"]
+    assert verdict["effect"]["aloha"]["n"] == 10 and verdict["effect"]["aloha"]["mean"] == pytest.approx(-7.4)
+    assert verdict["first_look"]["effect"]["aloha"]["n"] == 5
+
+
+@pytest.mark.parametrize("aloha", [(-9.0, -8.0, -7.0, -8.5, -7.5), (0.0, 1.0, -1.0, 0.5, -0.5)])
+def test_a_clear_h1_needs_no_extra_seeds(tmp_path, aloha):
+    """Interference, or safe."""
+    _coupled(tmp_path, PLAN.seeds, aloha)
+    assert not analysis.h1_decision(Results(PLAN, tmp_path))[1]
+
+
+def test_looking_twice_at_h1_keeps_both_false_claims_within_5_percent():
+    rng = np.random.default_rng(0)
+    for rho in (-0.9, 0.0, 0.9):
+        for sd, mu, claim in ((100.0, (0.0, 0.0), "interference"), (3.0, (0.0, -5.0), "safe")):
+            x = rng.standard_normal((200_000, 2, 10))
+            x[:, 1] = rho * x[:, 0] + np.sqrt(1 - rho**2) * x[:, 1]
+            x = np.asarray(mu)[None, :, None] + sd * x
+            first, second = _look(x[:, :, :5], analysis.ALPHA), _look(x, analysis.SECOND_LOOK_ALPHA)
+            extended = ~(first["interference"] | first["safe"])
+            wrong = np.where(extended, second[claim], first[claim])
+            assert wrong.mean() < 0.051, (claim, rho)  # 0.05 and the simulation's own error
+
+
+def _look(x: np.ndarray, alpha: float) -> dict[str, np.ndarray]:
+    """analysis.h1 over many experiments at once: x is (experiments, 2 bodies, seeds)."""
+    n = x.shape[2]
+    mean, se = x.mean(2), x.std(2, ddof=1) / np.sqrt(n)
+    p = 2 * stats.t.sf(np.abs(mean / se), n - 1)
+    low = mean - stats.t.ppf(1 - analysis.SAFE_ALPHA, n - 1) * se
+    smaller, larger = p.min(1), p.max(1)
+    holm_p = np.where(p == smaller[:, None], 2 * smaller[:, None], np.maximum(2 * smaller, larger)[:, None])
+    return {"interference": ((holm_p < alpha) & (mean < 0)).any(1), "safe": (low > -analysis.EQUIVALENCE_MARGIN).all(1)}
+
+
+def test_h4_keeps_its_five_seeds_when_h1_needed_ten(tmp_path):
+    _coupled(tmp_path, PLAN.extended().seeds, (*NOISY, -10.0, -9.0, -11.0, -10.0, -10.0))
+    _logs(tmp_path, cross=-1.0)
+    for k in PLAN.extra_seeds:
+        for arm in ("sf", "sa", "usep"):
+            d = tmp_path / f"runs/cp_{arm}_s{k}"
+            d.mkdir(parents=True)
+            (d / "log.jsonl").write_text(json.dumps(_record(60, 1.0)) + "\n")
+    out = analysis.report(Results(PLAN, tmp_path))
+    assert out["h1"]["effect"]["aloha"]["n"] == 10 and out["render_gap"]["h1"]["n"] == 10
+    assert out["h4"]["network"]["test"]["n"] == 5 and out["h4"]["network"]["confirmed"]
+    assert out["h4_all_seeds_descriptive"]["network"]["test"]["n"] == 10
+    assert out["h2"] is None and out["h1"]["interference"] == ["aloha"]
+
+
 def test_h2_needs_a_smaller_gap_and_a_better_unified_model(tmp_path):
     cp = {"franka": 0.0, "aloha": -8.0}
     for name, ef, specialist, verdict in (
@@ -137,8 +222,8 @@ def test_h2_runs_without_the_specialist_of_a_body_that_showed_no_interference(tm
 def test_render_gap_caveat(tmp_path):
     _block(tmp_path / "same", "cp", {"franka": 0.0, "aloha": 0.0})
     _block(tmp_path / "biased", "cp", {"franka": 0.0, "aloha": 0.0}, gap=0.3)
-    assert not analysis.render_gap(Results(PLAN, tmp_path / "same"), [])["h1"]["caveat"]
-    assert analysis.render_gap(Results(PLAN, tmp_path / "biased"), [])["h1"]["caveat"]
+    assert not analysis.render_gap(Results(PLAN, tmp_path / "same"), [], PLAN.seeds)["h1"]["caveat"]
+    assert analysis.render_gap(Results(PLAN, tmp_path / "biased"), [], PLAN.seeds)["h1"]["caveat"]
 
 
 # --- H4 ---

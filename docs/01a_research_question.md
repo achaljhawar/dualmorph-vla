@@ -133,8 +133,13 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
   - For each embodiment, test `T_VLM(CP, e) = 0` with a **two-sided paired t-test** over seed pairs.
   - Apply **Holm–Bonferroni** across the 2 embodiments, at α = 0.05.
   - H1 is confirmed if at least one embodiment has a significantly **negative** `T_VLM(CP, e)`.
-  - **"Coupling is safe" requires an equivalence test with a fixed, pre-registered margin `Δ_eq = 5` percentage points.** It is not derived from the realized CI, which would be circular. Use a one-sided non-inferiority test (intersection-union): for **both** embodiments, the one-sided 95% lower bound of `T_VLM(CP, e)` must lie above −5 points. Positive transfer above +5 points still counts as safe.
-  - Anything else is *inconclusive*, and it is reported as such, with the realized CIs.
+  - **"Coupling is safe" requires an equivalence test with a fixed, pre-registered margin `Δ_eq = 5` percentage points.** It is not derived from the realized CI, which would be circular. Use a one-sided non-inferiority test (intersection-union): for **both** embodiments, the one-sided 96.5% lower bound of `T_VLM(CP, e)` must lie above −5 points (95% before the second look below was added). Positive transfer above +5 points still counts as safe.
+  - Anything else is *inconclusive*.
+  - **Second look, only if inconclusive (pre-registered 2026-12-11, before any training).** Seeds 5 to 9 are added to the CP block (15 runs), and H1 and the safety test are repeated once on all ten seeds. That verdict is final: if it is still inconclusive, it is reported as such, with the realized CIs.
+    - Thresholds: H1 at α = 0.05 on the first look and 0.04 on the second, Holm across embodiments both times; the safety test at one-sided α = 0.035 on both looks. Simulated over the noise level and the correlation between embodiments, the chance of a false "interference" or a false "safe" over both looks stays within 5%.
+    - Power: at σ_d = 3, a 3.5-point loss in one embodiment is found with probability 0.73 (0.35 without the second look), and a 4-point loss with 0.85 (0.44).
+    - H4 keeps seeds 0 to 4 in every case, so that its sample size does not depend on H1's data. All ten are reported as descriptive.
+    - If the second look finds interference, the EF block is not started automatically (the extra seeds have used its time). If the owner starts it, it uses seeds 0 to 4 and H2 is tested as below.
 - **H1-dir (which body loses):** the embodiment with the **smaller share of VLM gradient norm** (measured in the pilot) is `e*`, the one with the more negative `T_VLM(CP, e)`. `e*` is named in the pre-registration.
 - **H2 (expert-first warmup mitigates), tested only for embodiments where H1 is significant (closed testing; Holm across those embodiments, α = 0.05):**
   - For each such embodiment *e* and seed pair *k*, compute `D_k(e) = T_VLM,k(EF, e) − T_VLM,k(CP, e)`.
@@ -174,6 +179,10 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
   - **Gold Standard eval-budget amendment (2026-12-10, pre-registered before Phase P):**
     - LIBERO-Long and LIBERO-Goal (less saturated than Spatial and Object): 20 tasks × **30 fixed paired episodes** (`600` rollouts/ckpt; frozen seeds `0..29`, identical across all conditions).
     - RoboTwin 2.0: the 16 pre-registered tasks × **30 fixed paired episodes** (`480` rollouts/ckpt; frozen expert-admitted seeds `0..29`, identical across all conditions).
+  - **Chance-level tasks leave the main ALOHA score (pre-registered 2026-12-11, before any training).** In a practice run, a policy trained for only 60 steps was rolled out for 10 episodes on each task. It passed `open_microwave` 10, `press_stapler` 9, `click_alarmclock` 7, `click_bell` 7 and `move_playingcard_away` 7 times; every other task 0 or 1. (A robot that holds still passes none, so this is random contact, not a simulator fault.) Such tasks dilute any real difference.
+    - The rule: a task passed at least half the time by that policy is out. The main ALOHA score, used for H1, H2 and every pilot decision, is the success rate over the other 11 tasks (330 episodes).
+    - All 16 are still trained on and evaluated, and the 16-task score and effect are reported next to the main ones.
+    - No LIBERO task is affected: the 60-step policies passed none.
     - Variance decomposition: because cross-seed variance (`σ_seed ≈ 4–6 pts`) dominates per-episode binomial variance (`p(1-p)/M`), moving from `50 → 30` episodes/task widens the `n = 5` Holm-adjusted 80%-power MDE by only **`+0.64 pts`** (`6.06 → 6.70 pts` at `σ_d ≈ 3`), preserving full confirmatory power for H1, H2, and the `Δ_eq = 5` equivalence test.
   - All conditions start from paired initial states.
   - Evaluation seeds are fixed and are not replicates.
@@ -219,7 +228,7 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
    - **Gradient-norm share,** which fixes `e*` for H1-dir.
    - VQA floor check and probe-transfer floor check.
    - **Commit the pre-registration.**
-4. **Phase M: the matrix** (§8), in this order: the CP block; the EF block if H1 calls for it (§5); the exploratory runs. `python -m dualmorph.matrix` does all of it unattended.
+4. **Phase M: the matrix** (§8), in this order: the CP block; five more CP seeds if H1 is inconclusive, or the EF block if H1 finds interference (§5); the exploratory runs. `python -m dualmorph.matrix` does all of it unattended.
 5. **Phase A: analysis and write-up.** Results, mechanism, figures, preprint/blog.
 
 ---

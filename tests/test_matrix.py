@@ -61,9 +61,12 @@ def fake(monkeypatch, tmp_path):
             self.trained: list[str] = []
             self.broken: set[str] = set()
             self.interference: set[str] = set()
+            self.aloha: dict[int, float] = {}  # seed -> what CP U-sep gains there
 
         def rate(self, name: str, e: str, seed: int) -> float:
             bad = e in self.interference and name.startswith("cp_usep")
+            if self.aloha and name.startswith("cp_usep"):
+                return 60 + (self.aloha[seed] if e == "aloha" else 0)
             return 60 + 0.5 * seed * ("usep" in name) - 10 * bad
 
         def train(self, cfg: TrainConfig, root: Path) -> bool:
@@ -97,7 +100,7 @@ def fake(monkeypatch, tmp_path):
     return f
 
 
-ALL = [*PLAN.coupled_block(), *PLAN.expert_first_block(["franka", "aloha"]), *PLAN.exploratory_block()]
+ALL = [*PLAN.extended().coupled_block(), *PLAN.expert_first_block(["franka", "aloha"]), *PLAN.exploratory_block()]
 
 
 def test_without_interference_the_expert_first_block_is_skipped(fake, tmp_path):
@@ -113,6 +116,42 @@ def test_with_interference_the_expert_first_block_is_run(fake, tmp_path):
     assert fake.trained == [c.name for c in want]
     report = json.loads((tmp_path / "evals/report.json").read_text())
     assert report["h1"]["interference"] == ["aloha"] and report["h2"]["aloha"]["verdict"] == "mitigation"
+
+
+INCONCLUSIVE = dict(enumerate((-12, 4, -10, 3, -9)))
+EXTRA = PLAN.extended().coupled_block()[15:]
+
+
+def test_an_inconclusive_h1_adds_five_seeds(fake, tmp_path):
+    fake.aloha = {**INCONCLUSIVE, 5: 12, 6: -4, 7: 10, 8: -3, 9: 9}  # averages out to zero
+    assert Matrix(PLAN, tmp_path).run() == 0
+    assert len(EXTRA) == 15 and {c.seed for c in EXTRA} == {5, 6, 7, 8, 9}
+    assert fake.trained == [c.name for c in (*PLAN.coupled_block(), *EXTRA, *PLAN.exploratory_block())]
+    h1 = json.loads((tmp_path / "evals/h1.json").read_text())
+    assert h1["effect"]["aloha"]["n"] == 10 and not h1["extra_seeds_pending"]
+    fake.trained.clear()
+    assert Matrix(PLAN, tmp_path).run() == 0 and fake.trained == []
+
+
+def test_after_the_extra_seeds_the_expert_first_block_waits_for_the_owner(fake, tmp_path):
+    fake.aloha = {**INCONCLUSIVE, 5: -10, 6: -9, 7: -11, 8: -10, 9: -10}
+    assert Matrix(PLAN, tmp_path).run() == 0
+    assert not any(n.startswith("ef_") for n in fake.trained)
+    assert "rerun with --expert-first" in (tmp_path / "evals/matrix.log").read_text()
+    assert len(Matrix(PLAN, tmp_path).status().splitlines()) == 30 + 6
+    fake.trained.clear()
+    assert Matrix(PLAN, tmp_path, expert_first=True).run() == 0
+    assert fake.trained == [c.name for c in PLAN.expert_first_block(["aloha"])]  # seeds 0 to 4 only
+    report = json.loads((tmp_path / "evals/report.json").read_text())
+    assert report["h2"]["aloha"]["gap"]["n"] == 5
+
+
+def test_a_failed_extra_seed_blocks_the_decision(fake, tmp_path):
+    fake.aloha = {**INCONCLUSIVE, 5: -10, 6: -9, 7: -11, 8: -10, 9: -10}
+    fake.broken = {"cp_sa_s7"}
+    assert Matrix(PLAN, tmp_path).run() == 1
+    assert json.loads((tmp_path / "evals/h1.json").read_text())["extra_seeds_pending"]
+    assert not any(n.startswith("cp_ushared") for n in fake.trained)
 
 
 def test_a_restarted_matrix_repeats_nothing(fake, tmp_path):

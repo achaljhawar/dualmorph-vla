@@ -112,6 +112,14 @@ ROBOTWIN_TASKS: Final = (
     "open_microwave",
     "place_burger_fries",
 )
+# Out of the main score (01a §6): after 60 training steps, a policy passed each at least 7 times in 10.
+ROBOTWIN_CHANCE_TASKS: Final = (
+    "open_microwave",
+    "press_stapler",
+    "click_alarmclock",
+    "click_bell",
+    "move_playingcard_away",
+)
 # Failed Spark feasibility on Day 0 (reports/day0.md); never add them back without a new survey.
 ROBOTWIN_INFEASIBLE_ON_SPARK: Final = ("stack_bowls_three", "dump_bin_bigbin")
 

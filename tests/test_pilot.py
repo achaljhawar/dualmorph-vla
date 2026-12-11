@@ -8,6 +8,7 @@ from dualmorph.pilot import (
     Success,
     candidates,
     choose_steps,
+    main_score,
     same_open_loop,
     same_success,
     success_interval,
@@ -87,6 +88,13 @@ def test_four_euler_steps_only_if_nothing_changes():
     assert not same_success(_success(50, 50.5), ten)  # 2 of 480 episodes
 
 
+def test_tasks_that_luck_can_pass_decide_nothing():
+    ten = _success(50, 50)
+    lucky: Success = {"franka": ten["franka"], "aloha": {**ten["aloha"], "click_bell": [True] * 30}}
+    assert not same_success(lucky, ten)
+    assert same_success(main_score(lucky), ten)
+
+
 def test_the_pilot_writes_the_plan(monkeypatch, tmp_path):
     from dualmorph.config import TrainConfig
 
@@ -98,7 +106,9 @@ def test_the_pilot_writes_the_plan(monkeypatch, tmp_path):
     def result(step: int, part: str, euler_steps: int = 10):
         asked.append((step, part, euler_steps))
         if part == "success":
-            return curve(step)
+            s = curve(step)
+            luck = {"click_bell": [step == 7500] * 600}  # would make 7,500 steps look best
+            return {**s, "aloha": {**s["aloha"], **luck}}
         err = 1.5 if step == 5000 else 1.1 if euler_steps == 4 else 1.0
         return {e: {"mean": err} for e in ("franka", "aloha")}
 

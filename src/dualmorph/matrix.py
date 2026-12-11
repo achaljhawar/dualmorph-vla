@@ -1,9 +1,10 @@
 """The unattended matrix: train and evaluate every run of the pre-registered plan, in order (01a §8).
 
-python -m dualmorph.matrix [--plan configs/plan.json] [--root .] [--status]
+python -m dualmorph.matrix [--plan configs/plan.json] [--root .] [--status] [--expert-first]
 
-1. The coupled block, and from it the H1 decision.
-2. The expert-first block, only if H1 found interference, and only for the embodiments it found it in.
+1. The coupled block, and from it the H1 decision. If that is inconclusive, five more seeds and H1 again.
+2. The expert-first block, only if H1 found interference, and only for the embodiments it found it in. If
+   H1 needed the extra seeds, their time is already spent: only with --expert-first.
 3. The exploratory runs.
 Rerun the same command after a crash or a reboot: finished work is skipped, interrupted work resumes.
 """
@@ -17,17 +18,17 @@ import json
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
-from dualmorph.analysis import Results, h1, report, success_rate
+from dualmorph.analysis import Results, h1_decision, report, success_rate
 from dualmorph.config import TrainConfig
 from dualmorph.jobs import eval_job, train_job
 from dualmorph.plan import Plan
 
 
 class Matrix:
-    def __init__(self, plan: Plan, root: Path) -> None:
-        self.plan, self.root = plan, root
+    def __init__(self, plan: Plan, root: Path, expert_first: bool = False) -> None:
+        self.plan, self.root, self.expert_first = plan, root, expert_first
         self.results = Results(plan, root)
 
     def note(self, text: str) -> None:
@@ -72,22 +73,39 @@ class Matrix:
         if not self.block(self.plan.coupled_block()):
             self.note("the coupled block is incomplete: no H1 decision, stopping")
             return 1
-        verdict = h1(self.results)
+        verdict, more = h1_decision(self.results)
+        if more:
+            self.note("H1: inconclusive, so five more seeds (01a §5)")
+            self.save_verdict(verdict, more)
+            if not self.block(self.plan.extended().coupled_block()):
+                self.note("the extra seeds are incomplete: no H1 decision, stopping")
+                return 1
+            verdict, more = h1_decision(self.results)
+        self.save_verdict(verdict, more)
         found = verdict["interference"]
-        (self.root / "evals" / "h1.json").write_text(json.dumps(verdict, indent=1) + "\n")
-        self.note(f"H1: interference in {', '.join(found) or 'neither body'}")
+        self.note(f"H1: interference in {', '.join(found) or 'neither body'}{'; safe' if verdict['safe'] else ''}")
         if not found:
             self.note("skipping the expert-first block (01a §5)")
+        elif "first_look" in verdict and not self.expert_first:
+            self.note("H1 needed the extra seeds: rerun with --expert-first for the expert-first block (01a §5)")
+            found = []
         complete = self.block(self.plan.expert_first_block(found))
         complete &= self.block(self.plan.exploratory_block())
         (self.root / "evals" / "report.json").write_text(json.dumps(report(self.results), indent=1) + "\n")
         self.note("the matrix is finished" if complete else "the matrix is finished, with failed runs")
         return 0 if complete else 1
 
+    def save_verdict(self, verdict: dict[str, Any], more: bool) -> None:
+        out = {**verdict, "extra_seeds_pending": more}
+        (self.root / "evals" / "h1.json").write_text(json.dumps(out, indent=1) + "\n")
+
     def status(self) -> str:
         decided = self.root / "evals" / "h1.json"
-        found = json.loads(decided.read_text())["interference"] if decided.exists() else []
-        runs = [*self.plan.coupled_block(), *self.plan.expert_first_block(found), *self.plan.exploratory_block()]
+        verdict = json.loads(decided.read_text()) if decided.exists() else {"interference": []}
+        extended = verdict.get("extra_seeds_pending") or "first_look" in verdict
+        coupled = (self.plan.extended() if extended else self.plan).coupled_block()
+        found = [] if extended and not self.expert_first else verdict["interference"]
+        runs = [*coupled, *self.plan.expert_first_block(found), *self.plan.exploratory_block()]
         return "\n".join(f"{cfg.name:16} {self.state(cfg)}" for cfg in runs)
 
     def state(self, cfg: TrainConfig) -> str:
@@ -116,8 +134,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plan", type=Path, default=Path("configs/plan.json"))
     ap.add_argument("--root", type=Path, default=Path("."))
     ap.add_argument("--status", action="store_true", help="print where every run stands, and exit")
+    ap.add_argument("--expert-first", action="store_true", help="run that block even if H1 needed the extra seeds")
     a = ap.parse_args(argv)
-    matrix = Matrix(Plan.load(a.plan), a.root)
+    matrix = Matrix(Plan.load(a.plan), a.root, a.expert_first)
     if a.status:
         print(matrix.status())
         return 0

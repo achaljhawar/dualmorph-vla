@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -15,12 +15,17 @@ from typing import Any, Literal
 import numpy as np
 from scipy import optimize, stats
 
-from dualmorph.config import N_VLM_LAYERS, Embodiment, Routing
+from dualmorph.config import N_VLM_LAYERS, ROBOTWIN_CHANCE_TASKS, Embodiment, Routing
 from dualmorph.plan import SPECIALIST, Arm, Plan
 
 ALPHA = 0.05
 EQUIVALENCE_MARGIN = 5.0  # points (01a §5 H1)
+# H1 may be tested twice, at 5 seeds and again at 10. Simulated: these keep each false claim within 5%.
+SECOND_LOOK_ALPHA = 0.04
+SAFE_ALPHA = 0.035  # one-sided, at either look
 Alternative = Literal["two-sided", "greater", "less"]
+Tasks = Mapping[str, Sequence[bool]]  # task -> success of its episodes
+Score = Callable[[Tasks], float]
 
 
 # --- tests --------------------------------------------------------------------------------------------
@@ -58,10 +63,10 @@ def holm[K](p: Mapping[K, float]) -> dict[K, float]:
     return out
 
 
-def lower_bound(d: Sequence[float]) -> float:
-    """The one-sided 95% lower confidence bound of the mean."""
+def lower_bound(d: Sequence[float], alpha: float = SAFE_ALPHA) -> float:
+    """The one-sided lower confidence bound of the mean."""
     x = np.asarray(d, dtype=np.float64)
-    return float(x.mean() - stats.t.ppf(0.95, len(x) - 1) * x.std(ddof=1) / math.sqrt(len(x)))
+    return float(x.mean() - stats.t.ppf(1 - alpha, len(x) - 1) * x.std(ddof=1) / math.sqrt(len(x)))
 
 
 def detectable_effect(sd: float, n: int, alpha: float = ALPHA / 2, power: float = 0.8) -> float:
@@ -97,10 +102,10 @@ class Results:
     def complete(self, name: str) -> bool:
         return all((self.eval_dir(name) / f).exists() for f in ("success.json", "open_loop.json"))
 
-    def success(self, routing: Routing, arm: Arm, seed: int, e: Embodiment) -> float:
-        """Success rate in percent: every episode of every task counts once."""
+    def success(self, routing: Routing, arm: Arm, seed: int, e: Embodiment, score: Score | None = None) -> float:
+        """The main score, in percent, unless another is asked for."""
         f = self.eval_dir(self.plan.name(routing, arm, seed)) / "success.json"
-        return success_rate(json.loads(f.read_text())[e])
+        return (score or success_rate)(json.loads(f.read_text())[e])
 
     def open_loop(self, routing: Routing, arm: Arm, seed: int, e: Embodiment) -> dict[str, float]:
         f = self.eval_dir(self.plan.name(routing, arm, seed)) / "open_loop.json"
@@ -113,7 +118,16 @@ class Results:
         return self.complete(self.plan.name(routing, arm, seed))
 
 
-def success_rate(tasks: Mapping[str, Sequence[bool]]) -> float:
+def main_tasks(tasks: Tasks) -> Tasks:
+    return {t: x for t, x in tasks.items() if t not in ROBOTWIN_CHANCE_TASKS}
+
+
+def success_rate(tasks: Tasks) -> float:
+    """The main score: every episode counts once, but for the tasks that can be passed by chance."""
+    return success_rate_all_tasks(main_tasks(tasks))
+
+
+def success_rate_all_tasks(tasks: Tasks) -> float:
     return 100 * float(np.mean([x for episodes in tasks.values() for x in episodes]))
 
 
@@ -126,12 +140,14 @@ def read_log(run_dir: Path) -> list[dict[str, Any]]:
 # --- hypotheses ---------------------------------------------------------------------------------------
 
 
-def vlm_effect(r: Results, routing: Routing, e: Embodiment) -> list[float]:
+def vlm_effect(r: Results, routing: Routing, e: Embodiment, score: Score | None = None) -> list[float]:
     """T_VLM(routing, e) of each seed pair: U-sep minus e's specialist, in points."""
-    return [r.success(routing, "usep", k, e) - r.success(routing, SPECIALIST[e], k, e) for k in r.plan.seeds]
+    return [
+        r.success(routing, "usep", k, e, score) - r.success(routing, SPECIALIST[e], k, e, score) for k in r.plan.seeds
+    ]
 
 
-def h1(r: Results) -> dict[str, Any]:
+def h1(r: Results, alpha: float = ALPHA) -> dict[str, Any]:
     """Does coupling make the bodies interfere inside the VLM? Needs the CP block."""
     effect: dict[Embodiment, list[float]] = {e: vlm_effect(r, "coupled", e) for e in SPECIALIST}
     tests = {e: t_test(d) for e, d in effect.items()}
@@ -141,19 +157,36 @@ def h1(r: Results) -> dict[str, Any]:
             "per_seed": effect[e],
             **asdict(tests[e]),
             "p_holm": p[e],
-            "interference": p[e] < ALPHA and tests[e].mean < 0,
+            "interference": p[e] < alpha and tests[e].mean < 0,
             "lower_bound": lower_bound(effect[e]),
-            "mde": detectable_effect(tests[e].sd, tests[e].n) if tests[e].sd > 0 else 0.0,
+            "mde": detectable_effect(tests[e].sd, tests[e].n, alpha / 2) if tests[e].sd > 0 else 0.0,
         }
         for e in effect
     }
     worse = min(tests, key=lambda e: tests[e].mean)
     return {
+        "seeds": list(r.plan.seeds),
         "effect": out,
         "interference": [e for e in effect if out[e]["interference"]],
         "safe": all(out[e]["lower_bound"] > -EQUIVALENCE_MARGIN for e in effect),
         "direction": {"predicted": r.plan.e_star, "observed": worse, "correct": worse == r.plan.e_star},
     }
+
+
+def inconclusive(verdict: Mapping[str, Any]) -> bool:
+    """Neither interference nor safe: what the extra seeds are for (01a §5)."""
+    return not verdict["interference"] and not verdict["safe"]
+
+
+def h1_decision(r: Results) -> tuple[dict[str, Any], bool]:
+    """(H1's verdict so far, whether it is inconclusive and the extra seeds' runs are still to be made)."""
+    verdict = h1(r)
+    if not inconclusive(verdict) or not r.plan.extra_seeds:
+        return verdict, False
+    more = Results(r.plan.extended(), r.root)
+    if not all(more.complete(c.name) for c in more.plan.coupled_block()):
+        return verdict, True
+    return {**h1(more, SECOND_LOOK_ALPHA), "first_look": verdict}, False
 
 
 def h2(r: Results, interference: Sequence[Embodiment]) -> dict[str, Any]:
@@ -230,17 +263,17 @@ def gradient_norm_share(log: Sequence[Mapping[str, Any]], start: int) -> dict[Em
     return {e: v / sum(norm.values()) for e, v in norm.items()}
 
 
-def render_gap(r: Results, interference: Sequence[Embodiment]) -> dict[str, Any]:
+def render_gap(r: Results, interference: Sequence[Embodiment], h1_seeds: Sequence[int]) -> dict[str, Any]:
     """Does the dataset-vs-Spark render gap bias the ALOHA contrasts? A significant test downgrades the
     matching claim to "conditional on the render gap" (01a §6)."""
 
     def gap(routing: Routing, arm: Arm, k: int) -> float:
         return r.open_loop(routing, arm, k, "aloha")["render_gap"]
 
-    def excess(routing: Routing) -> list[float]:
-        return [gap(routing, "usep", k) - gap(routing, "sa", k) for k in r.plan.seeds]
+    def excess(routing: Routing, seeds: Sequence[int] = r.plan.seeds) -> list[float]:
+        return [gap(routing, "usep", k) - gap(routing, "sa", k) for k in seeds]
 
-    tests = {"h1": t_test(excess("coupled"))}
+    tests = {"h1": t_test(excess("coupled", h1_seeds))}
     if "aloha" in interference:
         tests["h2_gap"] = t_test([a - b for a, b in zip(excess("expert_first"), excess("coupled"), strict=True)])
         tests["h2_unified"] = t_test([gap("expert_first", "usep", k) - gap("coupled", "usep", k) for k in r.plan.seeds])
@@ -263,11 +296,10 @@ def exploratory(r: Results) -> dict[str, Any]:
     }
 
 
-def success_table(r: Results) -> dict[str, dict[str, float]]:
+def success_table(r: Results, score: Score = success_rate) -> dict[str, dict[str, float]]:
     names = sorted(p.name for p in (r.root / "evals").iterdir() if r.complete(p.name))
     return {
-        n: {e: success_rate(t) for e, t in json.loads((r.eval_dir(n) / "success.json").read_text()).items()}
-        for n in names
+        n: {e: score(t) for e, t in json.loads((r.eval_dir(n) / "success.json").read_text()).items()} for n in names
     }
 
 
@@ -284,17 +316,22 @@ def code_versions(r: Results) -> dict[str, list[str]]:
 
 
 def report(r: Results) -> dict[str, Any]:
-    confirmatory = h1(r)
+    confirmatory, pending = h1_decision(r)
+    last = Results(r.plan.extended(), r.root) if "first_look" in confirmatory else r
     found: list[Embodiment] = confirmatory["interference"]
     ready = all(r.complete(c.name) for c in r.plan.expert_first_block(found))
     tested: list[Embodiment] = found if ready else []
     return {
         "plan": r.plan.model_dump(mode="json"),
         "success": success_table(r),
+        "success_all_tasks": success_table(r, success_rate_all_tasks),
         "h1": confirmatory,
+        "h1_extra_seeds_pending": pending,
+        "h1_all_tasks_descriptive": asdict(t_test(vlm_effect(last, "coupled", "aloha", success_rate_all_tasks))),
         "h2": h2(r, tested) if found and ready else None,
-        "h4": h4(r),
-        "render_gap": render_gap(r, tested),
+        "h4": h4(r),  # on the first five seeds whatever H1 needed, so that its sample size is fixed
+        "h4_all_seeds_descriptive": h4(last) if last is not r else None,
+        "render_gap": render_gap(r, tested, last.plan.seeds),
         "exploratory": exploratory(r),
         "code_versions": code_versions(r),
     }

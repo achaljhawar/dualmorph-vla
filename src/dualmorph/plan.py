@@ -42,6 +42,7 @@ class Plan(_Frozen):
     horizon_limited: bool = False  # the pilot found no plateau, so steps is the cap
     exploratory: bool = True  # U-shared and FZ runs; the budget rule drops them above 15k steps
     seeds: tuple[int, ...] = (0, 1, 2, 3, 4)
+    extra_seeds: tuple[int, ...] = (5, 6, 7, 8, 9)  # coupled block only, if H1 is inconclusive on `seeds`
     warmup_steps: int = 1500  # as in the 30k pilot, so an N-step run matches its step-N checkpoint
     ef_ramp_steps: int = 500
     batch_per_embodiment: int = 32
@@ -51,6 +52,10 @@ class Plan(_Frozen):
     @classmethod
     def load(cls, path: Path) -> Plan:
         return cls.model_validate_json(path.read_text())
+
+    def extended(self) -> Plan:
+        """This plan with the extra seeds among its seeds."""
+        return self.model_copy(update={"seeds": (*self.seeds, *self.extra_seeds), "extra_seeds": ()})
 
     def name(self, routing: Routing, arm: Arm, seed: int) -> str:
         return f"{_ROUTING_ID[routing]}_{arm}_s{seed}"

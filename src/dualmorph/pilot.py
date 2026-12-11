@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from dualmorph.analysis import gradient_norm_share, read_log, success_rate
+from dualmorph.analysis import gradient_norm_share, main_tasks, read_log, success_rate
 from dualmorph.config import EVAL_EPISODES_PER_TASK, PILOT_CHECKPOINTS, Embodiment, TrainConfig
 from dualmorph.jobs import eval_job, train_job
 from dualmorph.plan import Plan
@@ -77,6 +77,11 @@ def same_success(four: Success, ten: Success) -> bool:
     return all(abs(wins(four, e) - wins(ten, e)) <= 1 for e in ten)
 
 
+def main_score(success: Success) -> Success:
+    """Without the tasks that can be passed by chance (01a §6)."""
+    return {e: main_tasks(t) for e, t in success.items()}
+
+
 class Pilot:
     def __init__(self, root: Path, cfg: TrainConfig, episodes: int = EVAL_EPISODES_PER_TASK) -> None:
         self.root, self.cfg, self.episodes = root, cfg, episodes
@@ -98,14 +103,14 @@ class Pilot:
         measured: dict[int, Success] = {}
 
         def measure(k: int) -> Success:
-            measured[k] = self.result(k, "success")
+            measured[k] = main_score(self.result(k, "success"))
             return measured[k]
 
         steps, limited = choose_steps(measure, candidates(ten, final), final)
         # 4 Euler steps only if nothing changes. The rollouts cost an hour, so the cheap half goes first.
         four: OpenLoop = self.result(final, "open_loop", euler_steps=4)
         fast = same_open_loop(four, ten[final]) and same_success(
-            self.result(final, "success", euler_steps=4), measure(final)
+            main_score(self.result(final, "success", euler_steps=4)), measure(final)
         )
         warmup = round(self.cfg.optim.warmup_frac * final)
         share = gradient_norm_share(read_log(self.root / "runs" / self.cfg.name), warmup)
