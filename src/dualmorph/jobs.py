@@ -42,7 +42,7 @@ def _attempt(cmd: Sequence[str], log: Path) -> int | str:
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=POLL_S)
             return proc.returncode
-        finally:  # RoboTwin simulators lead their own sessions; they exit when the evaluator's socket closes
+        finally:  # RoboTwin simulators lead their own sessions; the kernel kills them with the evaluator
             for sig in (signal.SIGTERM, signal.SIGKILL):
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(proc.pid, sig)

@@ -11,6 +11,7 @@ Rerun the same command after a crash or a reboot: finished work is skipped, inte
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import json
 from collections.abc import Callable, Sequence
@@ -96,8 +97,11 @@ class Matrix:
         if (run / f"step_{cfg.steps}.pt").exists():
             return "trained"
         if (run / "log.jsonl").exists():
-            last = json.loads((run / "log.jsonl").read_text().splitlines()[-1])
-            return f"training, step {last['step']} of {cfg.steps}"
+            step = 0
+            with contextlib.suppress(json.JSONDecodeError):  # a crash can cut the last line short
+                for line in (run / "log.jsonl").read_text().splitlines():
+                    step = json.loads(line)["step"]
+            return f"training, step {step} of {cfg.steps}"
         return "waiting"
 
 

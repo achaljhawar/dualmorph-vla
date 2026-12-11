@@ -1,5 +1,6 @@
 """The pre-registered statistics (01a §5-§6), on made-up results with known answers."""
 
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,22 @@ def test_h2_needs_a_smaller_gap_and_a_better_unified_model(tmp_path):
         out = analysis.h2(Results(PLAN, tmp_path / name), ["aloha"])
         assert out["aloha"]["verdict"] == verdict, name
     assert list(out) == ["aloha"]
+
+
+def test_h2_holds_every_verdict_to_the_same_corrected_level(tmp_path):
+    """With two bodies, a gap significant only before Holm is inconclusive, not under-adaptation."""
+    r = Results(PLAN, tmp_path)
+    _block(tmp_path, "cp", {"franka": 0.0, "aloha": 0.0})
+    _block(tmp_path, "ef", {"franka": 0.0, "aloha": 0.0})
+    real, calls = analysis.t_test, iter([0.03, 0.5, 0.6, 0.5])  # franka gap, unified, aloha gap, unified
+
+    def fake(d: Any, side: Any = "two-sided") -> Any:
+        return dataclasses.replace(real(d, side), p=next(calls))
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(analysis, "t_test", fake)
+        out = analysis.h2(r, ["franka", "aloha"])
+    assert out["franka"]["verdict"] == "inconclusive"
 
 
 def test_h2_runs_without_the_specialist_of_a_body_that_showed_no_interference(tmp_path):

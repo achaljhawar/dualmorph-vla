@@ -154,3 +154,12 @@ def test_status(fake, tmp_path, capsys):
     assert lines[0].split(maxsplit=1) == ["cp_sf_s0", "franka 60.0%"]
     assert lines[1].split(maxsplit=1) == ["cp_sa_s0", "training, step 400 of 10000"]
     assert lines[2].split(maxsplit=1) == ["cp_usep_s0", "waiting"] and len(lines) == 21
+
+
+@pytest.mark.parametrize("log", ["", '{"step": 400, "loss": 1.0}\n{"step": 60', '{"step": 400}\n'])
+def test_status_survives_a_log_cut_short_by_a_crash(tmp_path, log):
+    cfg = PLAN.coupled_block()[0]
+    f = tmp_path / "runs" / cfg.name / "log.jsonl"
+    f.parent.mkdir(parents=True)
+    f.write_text(log)
+    assert Matrix(PLAN, tmp_path).state(cfg) == (f"training, step {400 if log else 0} of {cfg.steps}")

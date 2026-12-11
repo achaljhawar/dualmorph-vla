@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -251,7 +252,7 @@ def stub_sim(monkeypatch, tmp_path):
             def _command(self, address: str) -> str:
                 if behaviour == "no start":
                     return "echo vulkan is broken; exit 1"
-                return f"true && {sys.executable} {script} {address} {pids} {behaviour}"
+                return f"true && exec {sys.executable} {script} {address} {pids} {behaviour}"
 
         monkeypatch.setattr(robotwin, "RoboTwinSim", Stub)
 
@@ -284,6 +285,42 @@ def test_a_hung_or_dead_simulator_ends_the_evaluation_and_leaves_no_process(stub
         _evaluate_two_episodes()
     assert len(stub_sim.pids()) == 2
     assert not any(_alive(p) for p in stub_sim.pids())
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("how", [signal.SIGTERM, signal.SIGKILL])
+def test_a_busy_simulator_dies_with_its_evaluator(tmp_path, how):
+    """The memory guard kills the evaluator; the simulators are what holds the memory."""
+    script, pids = tmp_path / "stub.py", tmp_path / "pids"
+    script.write_text(_STUB)
+    pids.touch()
+    evaluator = f"""
+from dualmorph.eval import robotwin
+class Stub(robotwin.RoboTwinSim):
+    def _command(self, address):
+        return f"true && exec {sys.executable} {script} {{address}} {pids} hang"
+with Stub() as sim:
+    sim.reset("click_bell", 0, 0, "ring it")
+"""
+    proc = subprocess.Popen([sys.executable, "-c", evaluator])
+    while not pids.read_text().endswith("\n"):
+        time.sleep(0.1)
+    time.sleep(1.0)  # the simulator is now busy with the episode, not waiting for a message
+    sim = int(pids.read_text())
+    proc.send_signal(how)
+    proc.wait()
+    time.sleep(0.5)
+    alive = _alive(sim)
+    if alive:
+        os.kill(sim, signal.SIGKILL)
+    assert not alive
+
+
+def test_bash_hands_its_process_to_the_simulator():
+    """Else only bash, and not the simulator, would die with the evaluator."""
+    from dualmorph.eval.robotwin import RoboTwinSim
+
+    assert " exec " in RoboTwinSim()._command("sock").split("&&")[-1]
 
 
 def _silent_worker(jobs, episode_length, conn):

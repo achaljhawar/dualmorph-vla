@@ -168,12 +168,13 @@ def h2(r: Results, interference: Sequence[Embodiment]) -> dict[str, Any]:
         )
         out[e] = {"gap": asdict(gap), "unified": asdict(unified), "p": max(gap.p, unified.p)}
     adjusted = holm({e: out[e]["p"] for e in out})
+    gaps = holm({e: out[e]["gap"]["p"] for e in out})
     for e in out:
         out[e]["p_holm"] = adjusted[e]
         if adjusted[e] < ALPHA:
             out[e]["verdict"] = "mitigation"
         else:  # a smaller gap without a better unified model is a worse specialist
-            out[e]["verdict"] = "under-adaptation" if out[e]["gap"]["p"] < ALPHA else "inconclusive"
+            out[e]["verdict"] = "under-adaptation" if gaps[e] < ALPHA else "inconclusive"
     return out
 
 

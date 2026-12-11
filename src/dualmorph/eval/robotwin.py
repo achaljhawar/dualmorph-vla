@@ -74,7 +74,7 @@ class RoboTwinSim:
     def _command(self, address: str) -> str:
         return (
             f". {ROOT}/tools/robotwin_env.sh && cd {ROOT}/third_party/RoboTwin && "
-            f"RT_DENOISER={ROBOTWIN_RT_DENOISER} RT_SPP={self.spp} {ROOT}/envs/robotwin/bin/python -W ignore "
+            f"RT_DENOISER={ROBOTWIN_RT_DENOISER} RT_SPP={self.spp} exec {ROOT}/envs/robotwin/bin/python -W ignore "
             f"{ROOT}/tools/robotwin_sim_server.py {address}"
         )
 
@@ -85,9 +85,10 @@ class RoboTwinSim:
         self._log = self._log_path.open("w")
         self._conn: Any = None
         listener = Listener(address, family="AF_UNIX")
-        # Its own process group, so that closing also ends what bash started.
+        # Its own process group, so that closing also ends what bash started. If this process is killed and
+        # cannot close it, the kernel kills bash, or rather the simulator that bash execs into.
         self._proc = subprocess.Popen(
-            ["bash", "-c", self._command(address)],
+            ["setpriv", "--pdeathsig", "KILL", "bash", "-c", self._command(address)],
             stdout=self._log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
