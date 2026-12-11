@@ -51,6 +51,25 @@ def test_rollouts_of_two_checkpoints_never_mix(tmp_path, monkeypatch):
         checkpoint.evaluate(tmp_path / "a.pt", tmp_path / "out", euler_steps=4)
 
 
+class _NoPolicy:
+    def act_batch(self, obs_list, streams):
+        raise NotImplementedError
+
+
+def test_only_the_tasks_of_the_main_score_are_rolled_out(tmp_path, monkeypatch):
+    from dualmorph.eval import robotwin
+
+    asked: list[list[tuple[str, int]]] = []
+    monkeypatch.setattr(robotwin, "evaluate_batched", lambda policy, schedule, save_dir: asked.append(schedule) or [])
+    for all_tasks in (False, True):
+        checkpoint.rollout_success(_NoPolicy(), "aloha", 30, tmp_path, all_tasks)
+    main, everything = ({t for t, _ in schedule} for schedule in asked)
+    assert [len(schedule) for schedule in asked] == [11 * 30, 16 * 30]
+    assert everything - main == {
+        "open_microwave", "press_stapler", "click_alarmclock", "click_bell", "move_playingcard_away"
+    }  # fmt: skip
+
+
 def test_libero_schedule_is_30_episodes_of_each_long_and_goal_task():
     eps = checkpoint.libero_schedule(30)
     assert len(eps) == len(set(eps)) == 600

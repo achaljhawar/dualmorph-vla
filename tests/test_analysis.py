@@ -99,7 +99,6 @@ def test_a_significant_gain_is_not_interference_and_counts_as_safe(tmp_path):
 def test_tasks_that_luck_can_pass_do_not_count():
     tasks = {"open_microwave": [True] * 30, "stack_blocks_two": [False] * 20 + [True] * 10}
     assert analysis.success_rate(tasks) == pytest.approx(100 / 3)
-    assert analysis.success_rate_all_tasks(tasks) == pytest.approx(200 / 3)
     assert analysis.success_rate({"libero_goal/0": [True, False]}) == 50.0
 
 

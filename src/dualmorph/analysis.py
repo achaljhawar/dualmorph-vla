@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -25,7 +25,6 @@ SECOND_LOOK_ALPHA = 0.04
 SAFE_ALPHA = 0.028  # one-sided, at either look
 Alternative = Literal["two-sided", "greater", "less"]
 Tasks = Mapping[str, Sequence[bool]]  # task -> success of its episodes
-Score = Callable[[Tasks], float]
 
 
 # --- tests --------------------------------------------------------------------------------------------
@@ -102,10 +101,10 @@ class Results:
     def complete(self, name: str) -> bool:
         return all((self.eval_dir(name) / f).exists() for f in ("success.json", "open_loop.json"))
 
-    def success(self, routing: Routing, arm: Arm, seed: int, e: Embodiment, score: Score | None = None) -> float:
-        """The main score, in percent, unless another is asked for."""
+    def success(self, routing: Routing, arm: Arm, seed: int, e: Embodiment) -> float:
+        """The main score, in percent."""
         f = self.eval_dir(self.plan.name(routing, arm, seed)) / "success.json"
-        return (score or success_rate)(json.loads(f.read_text())[e])
+        return success_rate(json.loads(f.read_text())[e])
 
     def open_loop(self, routing: Routing, arm: Arm, seed: int, e: Embodiment) -> dict[str, float]:
         f = self.eval_dir(self.plan.name(routing, arm, seed)) / "open_loop.json"
@@ -124,11 +123,7 @@ def main_tasks(tasks: Tasks) -> Tasks:
 
 def success_rate(tasks: Tasks) -> float:
     """The main score: every episode counts once, but for the tasks that can be passed by chance."""
-    return success_rate_all_tasks(main_tasks(tasks))
-
-
-def success_rate_all_tasks(tasks: Tasks) -> float:
-    return 100 * float(np.mean([x for episodes in tasks.values() for x in episodes]))
+    return 100 * float(np.mean([x for episodes in main_tasks(tasks).values() for x in episodes]))
 
 
 def read_log(run_dir: Path) -> list[dict[str, Any]]:
@@ -140,11 +135,9 @@ def read_log(run_dir: Path) -> list[dict[str, Any]]:
 # --- hypotheses ---------------------------------------------------------------------------------------
 
 
-def vlm_effect(r: Results, routing: Routing, e: Embodiment, score: Score | None = None) -> list[float]:
+def vlm_effect(r: Results, routing: Routing, e: Embodiment) -> list[float]:
     """T_VLM(routing, e) of each seed pair: U-sep minus e's specialist, in points."""
-    return [
-        r.success(routing, "usep", k, e, score) - r.success(routing, SPECIALIST[e], k, e, score) for k in r.plan.seeds
-    ]
+    return [r.success(routing, "usep", k, e) - r.success(routing, SPECIALIST[e], k, e) for k in r.plan.seeds]
 
 
 def h1(r: Results, alpha: float = ALPHA) -> dict[str, Any]:
@@ -296,10 +289,11 @@ def exploratory(r: Results) -> dict[str, Any]:
     }
 
 
-def success_table(r: Results, score: Score = success_rate) -> dict[str, dict[str, float]]:
+def success_table(r: Results) -> dict[str, dict[str, float]]:
     names = sorted(p.name for p in (r.root / "evals").iterdir() if r.complete(p.name))
     return {
-        n: {e: score(t) for e, t in json.loads((r.eval_dir(n) / "success.json").read_text()).items()} for n in names
+        n: {e: success_rate(t) for e, t in json.loads((r.eval_dir(n) / "success.json").read_text()).items()}
+        for n in names
     }
 
 
@@ -324,10 +318,8 @@ def report(r: Results) -> dict[str, Any]:
     return {
         "plan": r.plan.model_dump(mode="json"),
         "success": success_table(r),
-        "success_all_tasks": success_table(r, success_rate_all_tasks),
         "h1": confirmatory,
         "h1_extra_seeds_pending": pending,
-        "h1_all_tasks_descriptive": asdict(t_test(vlm_effect(last, "coupled", "aloha", success_rate_all_tasks))),
         "h2": h2(r, tested) if found and ready else None,
         "h4": h4(r),  # on the first five seeds whatever H1 needed, so that its sample size is fixed
         "h4_all_seeds_descriptive": h4(last) if last is not r else None,

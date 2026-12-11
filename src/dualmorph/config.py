@@ -120,6 +120,7 @@ ROBOTWIN_CHANCE_TASKS: Final = (
     "click_bell",
     "move_playingcard_away",
 )
+ROBOTWIN_EVAL_TASKS: Final = tuple(t for t in ROBOTWIN_TASKS if t not in ROBOTWIN_CHANCE_TASKS)
 # Failed Spark feasibility on Day 0 (reports/day0.md); never add them back without a new survey.
 ROBOTWIN_INFEASIBLE_ON_SPARK: Final = ("stack_bowls_three", "dump_bin_bigbin")
 

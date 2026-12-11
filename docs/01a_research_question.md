@@ -178,10 +178,10 @@ Commit these, together with *N*, `e*`, the benchmark choices and the seed count,
 - **Primary:** closed-loop success.
   - **Gold Standard eval-budget amendment (2026-12-10, pre-registered before Phase P):**
     - LIBERO-Long and LIBERO-Goal (less saturated than Spatial and Object): 20 tasks × **30 fixed paired episodes** (`600` rollouts/ckpt; frozen seeds `0..29`, identical across all conditions).
-    - RoboTwin 2.0: the 16 pre-registered tasks × **30 fixed paired episodes** (`480` rollouts/ckpt; frozen expert-admitted seeds `0..29`, identical across all conditions).
+    - RoboTwin 2.0: the 16 pre-registered tasks, less the five below, × **30 fixed paired episodes** (`330` rollouts/ckpt; frozen expert-admitted seeds `0..29`, identical across all conditions).
   - **Chance-level tasks leave the main ALOHA score (pre-registered 2026-12-11, before any training).** In a practice run, a policy trained for only 60 steps was rolled out for 10 episodes on each task. It passed `open_microwave` 10, `press_stapler` 9, `click_alarmclock` 7, `click_bell` 7 and `move_playingcard_away` 7 times; every other task 0 or 1. (A robot that holds still passes none, so this is random contact, not a simulator fault.) Such tasks dilute any real difference.
     - The rule: a task passed at least half the time by that policy is out. The main ALOHA score, used for H1, H2 and every pilot decision, is the success rate over the other 11 tasks (330 episodes).
-    - All 16 are still trained on and evaluated, and the 16-task score and effect are reported next to the main ones.
+    - All 16 are still trained on, but the pilot and the matrix roll out only the 11, which saves about 3 to 5 GPU-hours. The other five can be rolled out later from the saved checkpoints (`dualmorph.eval.checkpoint --all-tasks`); any such result is descriptive.
     - No LIBERO task is affected: the 60-step policies passed none.
     - Variance decomposition: because cross-seed variance (`σ_seed ≈ 4–6 pts`) dominates per-episode binomial variance (`p(1-p)/M`), moving from `50 → 30` episodes/task widens the `n = 5` Holm-adjusted 80%-power MDE by only **`+0.64 pts`** (`6.06 → 6.70 pts` at `σ_d ≈ 3`), preserving full confirmatory power for H1, H2, and the `Δ_eq = 5` equivalence test.
   - All conditions start from paired initial states.

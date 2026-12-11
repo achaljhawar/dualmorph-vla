@@ -1,6 +1,7 @@
 """Everything measured on one checkpoint (01a §6): closed-loop success, open-loop error, render-gap penalty.
 
 python -m dualmorph.eval.checkpoint <step_k.pt> <out_dir> [--euler-steps N] [--episodes N] [--only success|open_loop]
+    [--all-tasks]   also the RoboTwin tasks outside the main score; needs an out_dir of its own
 
 <out_dir>/success.json     {embodiment: {task: [success of episode 0, 1, ...]}}
 <out_dir>/open_loop.json   {embodiment: {"mean", "min", "frames", and for aloha "render_gap"}}
@@ -31,7 +32,9 @@ from dualmorph.config import (
     MAX_INSTRUCTION_TOKENS_BY_EMB,
     OPEN_LOOP_DRAWS,
     OPEN_LOOP_EVERY,
+    ROBOTWIN_EVAL_TASKS,
     ROBOTWIN_RT_SPP,
+    ROBOTWIN_TASKS,
     SPARK_FEATURE_ROOT,
     Embodiment,
     TrainConfig,
@@ -110,7 +113,9 @@ def libero_schedule(episodes: int) -> list[tuple[str, int, int]]:
     ]
 
 
-def rollout_success(policy: BatchPolicy, e: Embodiment, episodes: int, save_dir: Path) -> dict[str, list[bool]]:
+def rollout_success(
+    policy: BatchPolicy, e: Embodiment, episodes: int, save_dir: Path, all_tasks: bool = False
+) -> dict[str, list[bool]]:
     """task -> success of its episodes, in the frozen order shared by every condition."""
     out: dict[str, list[bool]] = {}
     if e == "franka":
@@ -121,7 +126,7 @@ def rollout_success(policy: BatchPolicy, e: Embodiment, episodes: int, save_dir:
     else:
         from dualmorph.eval import robotwin
 
-        schedule = robotwin.default_eval_schedule(n_episodes=episodes)
+        schedule = robotwin.default_eval_schedule(ROBOTWIN_TASKS if all_tasks else ROBOTWIN_EVAL_TASKS, episodes)
         for r in robotwin.evaluate_batched(policy, schedule, save_dir=save_dir):
             out.setdefault(r.task, []).append(r.success)
     return out
@@ -184,6 +189,7 @@ def evaluate(
     euler_steps: int = 10,
     episodes: int = EVAL_EPISODES_PER_TASK,
     parts: Sequence[str] = ("open_loop", "success"),
+    all_tasks: bool = False,
 ) -> None:
     """Fill out/ with the results of one checkpoint. Resumable; does nothing once they are all there."""
     ck = Checkpoint(ckpt)
@@ -196,6 +202,7 @@ def evaluate(
             "euler_steps": euler_steps,
             "episodes": episodes,
             "spp": ROBOTWIN_RT_SPP,
+            "all_tasks": all_tasks,
         },
     )
     todo = [p for p in parts if not (out / f"{p}.json").exists()]
@@ -213,7 +220,7 @@ def evaluate(
         result = {}
         for e in ck.cfg.embodiments:
             policy = CompiledDualMorphPolicy(model, vision.encode, tokenizer, e, *ck.stats(e), euler_steps=euler_steps)
-            result[e] = rollout_success(policy, e, episodes, out / "rollouts" / e)
+            result[e] = rollout_success(policy, e, episodes, out / "rollouts" / e, all_tasks)
         _write(out / "success.json", result)
 
 
@@ -224,9 +231,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--euler-steps", type=int, default=10)
     ap.add_argument("--episodes", type=int, default=EVAL_EPISODES_PER_TASK)
     ap.add_argument("--only", choices=("open_loop", "success"))
+    ap.add_argument("--all-tasks", action="store_true")
     a = ap.parse_args(argv)
     parts = (a.only,) if a.only else ("open_loop", "success")
-    evaluate(a.checkpoint, a.out, euler_steps=a.euler_steps, episodes=a.episodes, parts=parts)
+    evaluate(a.checkpoint, a.out, euler_steps=a.euler_steps, episodes=a.episodes, parts=parts, all_tasks=a.all_tasks)
     return 0
 
 
