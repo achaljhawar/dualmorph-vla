@@ -22,7 +22,7 @@ ALPHA = 0.05
 EQUIVALENCE_MARGIN = 5.0  # points (01a §5 H1)
 # H1 may be tested twice, at 5 seeds and again at 10. Simulated: these keep each false claim within 5%.
 SECOND_LOOK_ALPHA = 0.04
-SAFE_ALPHA = 0.035  # one-sided, at either look
+SAFE_ALPHA = 0.028  # one-sided, at either look
 Alternative = Literal["two-sided", "greater", "less"]
 Tasks = Mapping[str, Sequence[bool]]  # task -> success of its episodes
 Score = Callable[[Tasks], float]

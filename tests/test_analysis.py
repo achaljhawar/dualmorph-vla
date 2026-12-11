@@ -141,15 +141,21 @@ def test_a_clear_h1_needs_no_extra_seeds(tmp_path, aloha):
 
 def test_looking_twice_at_h1_keeps_both_false_claims_within_5_percent():
     rng = np.random.default_rng(0)
+    cases = [  # the worst case has the other body far from both claims, and so much noise that one look rarely decides
+        (sd, mu, claim)
+        for sd in (3.0, 6.0, 100.0)
+        for other in (0.0, 10 * sd)
+        for mu, claim in (((other, 0.0), "interference"), ((other, -5.0), "safe"))
+    ]
     for rho in (-0.9, 0.0, 0.9):
-        for sd, mu, claim in ((100.0, (0.0, 0.0), "interference"), (3.0, (0.0, -5.0), "safe")):
+        for sd, mu, claim in cases:
             x = rng.standard_normal((200_000, 2, 10))
             x[:, 1] = rho * x[:, 0] + np.sqrt(1 - rho**2) * x[:, 1]
             x = np.asarray(mu)[None, :, None] + sd * x
             first, second = _look(x[:, :, :5], analysis.ALPHA), _look(x, analysis.SECOND_LOOK_ALPHA)
             extended = ~(first["interference"] | first["safe"])
             wrong = np.where(extended, second[claim], first[claim])
-            assert wrong.mean() < 0.051, (claim, rho)  # 0.05 and the simulation's own error
+            assert wrong.mean() < 0.051, (claim, sd, mu, rho)  # 0.05 and the simulation's own error
 
 
 def _look(x: np.ndarray, alpha: float) -> dict[str, np.ndarray]:
