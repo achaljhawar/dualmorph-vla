@@ -3,6 +3,10 @@
 python -m dualmorph.pilot [--root .]   -> configs/plan.json and evals/pilot.json; commit the first
 
 Decides N (the run length), 4 vs 10 Euler steps, and e* (the body predicted to lose more). Resumable.
+The pilot trains at a constant rate and keeps its full state at each checkpoint. A checkpoint k is
+judged by its cool-down branch (round(COOLDOWN_FRAC x k) more steps, the rate falling to 0), which is
+what a matrix run planned with N = k ends as; branches are trained only when a decision needs them.
+The cheap open-loop pre-filter (`candidates`) reads the constant-rate checkpoints.
 """
 
 from __future__ import annotations
@@ -16,7 +20,14 @@ from typing import Any
 import numpy as np
 
 from dualmorph.analysis import gradient_norm_share, main_tasks, read_log, success_rate
-from dualmorph.config import EVAL_EPISODES_PER_TASK, PILOT_CHECKPOINTS, Embodiment, TrainConfig
+from dualmorph.config import (
+    COOLDOWN_FRAC,
+    EVAL_EPISODES_PER_TASK,
+    PILOT_CHECKPOINTS,
+    Embodiment,
+    TrainConfig,
+    branch_config,
+)
 from dualmorph.jobs import eval_job, train_job
 from dualmorph.plan import Plan
 from dualmorph.rng import make_stream
@@ -86,11 +97,24 @@ class Pilot:
     def __init__(self, root: Path, cfg: TrainConfig, episodes: int = EVAL_EPISODES_PER_TASK) -> None:
         self.root, self.cfg, self.episodes = root, cfg, episodes
 
-    def result(self, step: int, part: str, euler_steps: int = 10) -> Any:
-        out = self.root / "evals" / self.cfg.name / f"step_{step}_euler{euler_steps}"
-        ckpt = self.root / "runs" / self.cfg.name / f"step_{step}.pt"
+    def cooled(self, step: int) -> TrainConfig:
+        """The cool-down branch of checkpoint `step`, trained if it is not there yet."""
+        cfg = branch_config(self.cfg, step, COOLDOWN_FRAC)
+        if not (self.root / "runs" / cfg.name / f"step_{cfg.steps}.pt").exists():
+            print(f"pilot: cool-down of step {step}", flush=True)
+            state = self.root / "runs" / self.cfg.name / f"state_{step}.pt"
+            if not train_job(cfg, self.root, branch_from=state):
+                raise SystemExit(f"the cool-down of step {step} keeps failing: see evals/logs")
+        return cfg
+
+    def result(self, step: int, part: str, euler_steps: int = 10, cooled: bool = True) -> Any:
+        """part of checkpoint `step`: of its cool-down branch, or (cooled=False) of the checkpoint itself."""
+        cfg = self.cooled(step) if cooled else self.cfg
+        last = cfg.steps if cooled else step
+        out = self.root / "evals" / cfg.name / f"step_{last}_euler{euler_steps}"
+        ckpt = self.root / "runs" / cfg.name / f"step_{last}.pt"
         if not (out / f"{part}.json").exists():
-            print(f"pilot: {part} of step {step} with {euler_steps} Euler steps", flush=True)
+            print(f"pilot: {part} of {cfg.name} step {last} with {euler_steps} Euler steps", flush=True)
             if not eval_job(ckpt, out, euler_steps=euler_steps, episodes=self.episodes, only=part):
                 raise SystemExit(f"evaluating step {step} keeps failing: see evals/logs")
         return json.loads((out / f"{part}.json").read_text())
@@ -99,7 +123,9 @@ class Pilot:
         if not train_job(self.cfg, self.root):
             raise SystemExit("pilot training keeps failing: see evals/logs")
         final = self.cfg.steps
-        ten: dict[int, OpenLoop] = {k: self.result(k, "open_loop") for k in (*self.cfg.checkpoints, final)}
+        ten: dict[int, OpenLoop] = {
+            k: self.result(k, "open_loop", cooled=False) for k in (*self.cfg.checkpoints, final)
+        }
         measured: dict[int, Success] = {}
 
         def measure(k: int) -> Success:
@@ -109,7 +135,7 @@ class Pilot:
         steps, limited = choose_steps(measure, candidates(ten, final), final)
         # 4 Euler steps only if nothing changes. The rollouts cost an hour, so the cheap half goes first.
         four: OpenLoop = self.result(final, "open_loop", euler_steps=4)
-        fast = same_open_loop(four, ten[final]) and same_success(
+        fast = same_open_loop(four, self.result(final, "open_loop")) and same_success(
             main_score(self.result(final, "success", euler_steps=4)), measure(final)
         )
         warmup = round(self.cfg.optim.warmup_frac * final)
@@ -125,7 +151,7 @@ class Pilot:
         evidence = {
             "success": {k: {e: success_rate(t) for e, t in s.items()} for k, s in sorted(measured.items())},
             "final_interval": {e: success_interval(t) for e, t in measured[final].items()},
-            "open_loop": ten,
+            "open_loop": ten,  # constant-rate checkpoints; success and the Euler check use cool-down branches
             "open_loop_euler4": four,
             "gradient_norm_share": share,
             "plan": plan.model_dump(mode="json"),
@@ -142,6 +168,8 @@ def main(argv: list[str] | None = None) -> int:
     cfg = TrainConfig.from_yaml(a.config)
     if cfg.checkpoints != PILOT_CHECKPOINTS:
         raise SystemExit(f"{a.config}: checkpoints must be {PILOT_CHECKPOINTS}")
+    if cfg.branch_points != (*PILOT_CHECKPOINTS, cfg.steps) or cfg.cooldown_steps:
+        raise SystemExit(f"{a.config}: branch_points must be {(*PILOT_CHECKPOINTS, cfg.steps)}, with no cool-down")
     plan, evidence = Pilot(a.root, cfg).decide()
     (a.root / "evals" / "pilot.json").write_text(json.dumps(evidence, indent=1) + "\n")
     a.plan.write_text(plan.model_dump_json(indent=1) + "\n")

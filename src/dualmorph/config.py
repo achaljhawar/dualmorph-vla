@@ -18,7 +18,12 @@ Embodiment = Literal["franka", "aloha"]
 Routing = Literal["frozen", "coupled", "expert_first"]
 Topology = Literal["specialist", "unified_shared_expert", "unified_sep_expert"]
 
-CHUNK_SECONDS: Final = 0.8
+# Recipe amendment (01a, 2026-12-12): the policy plans CHUNK_SECONDS ahead and executes the first
+# EXEC_SECONDS before planning again, both matched in seconds across embodiments. 0.8 s plans underfit
+# (3-task ALOHA diagnosis: 15/90 with 3 s plans vs 6/90); executing 0.8 s of a 3 s plan beat
+# executing all of it (50/90 vs 27/90).
+CHUNK_SECONDS: Final = 3.0
+EXEC_SECONDS: Final = 0.8
 MAX_VIEWS: Final = 3
 
 
@@ -37,7 +42,13 @@ class EmbodimentSpec:
 
     @property
     def horizon(self) -> int:
+        """Actions per planned chunk."""
         return round(CHUNK_SECONDS * self.control_hz)
+
+    @property
+    def exec_horizon(self) -> int:
+        """Actions executed from each chunk before the policy plans again."""
+        return round(EXEC_SECONDS * self.control_hz)
 
     @property
     def n_views(self) -> int:
@@ -131,6 +142,10 @@ ROBOTWIN_RT_DENOISER: Final = "optix"
 # Gold Standard (01a §3/§6/§7, 2026-12-10): 16 spp passes RENDER_PARITY_MAE at path_depth=8;
 # 30 fixed paired episodes/task widens n=5 Holm MDE by +0.64 pts; finer pilot grid 5k..30k.
 ROBOTWIN_RT_SPP: Final = 16
+# Camera near plane (m) in the RoboTwin evaluator. SAPIEN 3.0.3's default 0.1 clips everything within
+# 10 cm of a wrist camera: objects look sliced and the gripper fingers vanish at grasp time, which the
+# dataset frames never show (wrist frame-0 MAE 4.0 -> 1.2 at 0.01; 2026-12-11 diagnosis).
+ROBOTWIN_CAMERA_NEAR: Final = 0.01
 EVAL_EPISODES_PER_TASK: Final = 30
 # Closed-loop LIBERO tasks (01a §6): Long and Goal, less saturated than Spatial and Object.
 LIBERO_EVAL_SUITES: Final = ("libero_goal", "libero_10")
@@ -138,6 +153,9 @@ LIBERO_TASKS_PER_SUITE: Final = 10
 OPEN_LOOP_DRAWS: Final = 8  # fixed noise draws per held-out frame (01a §6)
 OPEN_LOOP_EVERY: Final = 4  # every 4th held-out frame: neighbours are 1/20 s apart and say the same thing
 PILOT_CHECKPOINTS: Final[tuple[int, ...]] = (5000, 7500, 10000, 15000, 20000)
+# Every run ends with a linear learning-rate cool-down of COOLDOWN_FRAC x its constant steps; the pilot
+# branches the same cool-down off each checkpoint it rolls out (01a amendment, 2026-12-12).
+COOLDOWN_FRAC: Final = 0.1
 # Frame-0 render-parity tolerances (mean abs error, 0-255 RGB), set from Day-0 measurements.
 RENDER_PARITY_MAE: Final = {"aloha": {"head": 2.0, "wrist": 4.5}}
 
@@ -152,7 +170,8 @@ class OptimConfig(_Frozen):
     warmup_frac: float = Field(default=0.05, ge=0, lt=1)
     clip_norm: float = Field(default=1.0, gt=0)  # applied per param group
     weight_decay: float = Field(default=0.0, ge=0)
-    # cosine anneals to 0 by the last step; only the overfit test uses it (production is warmup + constant).
+    # Production: warmup, constant, then TrainConfig.cooldown_steps of linear decay to 0. cosine anneals
+    # to 0 by the last step (the overfit test only).
     schedule: Literal["constant", "cosine"] = "constant"
 
 
@@ -168,6 +187,11 @@ class TrainConfig(_Frozen):
     ef_ramp_steps: int = Field(default=500, ge=0)
     diag_every: int = Field(default=200, gt=0)
     checkpoints: tuple[int, ...] = ()  # extra save steps (the final step is always saved)
+    # The learning rate falls linearly to 0 over the last cooldown_steps (01a amendment, 2026-12-12): a
+    # constant rate left the final weights unsettled. Before them the schedule is warmup + constant.
+    cooldown_steps: int = Field(default=0, ge=0)
+    # Steps whose full training state is kept as state_<k>.pt, so a cool-down can branch off there.
+    branch_points: tuple[int, ...] = ()
     optim: OptimConfig = OptimConfig()
     # torch.compile the loss on CUDA (1.68x per step on the GB10, 2026-12-09); CPU runs stay eager.
     compile: bool = True
@@ -176,6 +200,15 @@ class TrainConfig(_Frozen):
     def _check(self) -> TrainConfig:
         if any(not 0 < c < self.steps for c in self.checkpoints):
             raise ValueError("checkpoints must lie strictly between 0 and steps")
+        if any(not 0 < c <= self.steps for c in self.branch_points):
+            raise ValueError("branch_points must lie in (0, steps]")
+        if self.cooldown_steps:
+            if self.optim.schedule != "constant":
+                raise ValueError("a cool-down follows a constant learning rate")
+            if self.cooldown_steps > self.steps - self.warmup_steps:
+                raise ValueError("the cool-down must start after the warmup")
+            if self.branch_points:
+                raise ValueError("branch from the constant phase of a run without a cool-down")
         if len(set(self.embodiments)) != len(self.embodiments):
             raise ValueError("embodiments must be unique")
         if self.topology == "specialist":
@@ -186,11 +219,15 @@ class TrainConfig(_Frozen):
         if self.routing == "expert_first":
             if self.expert_first_frac is None or not 0 < self.expert_first_frac < 1:
                 raise ValueError("expert_first needs expert_first_frac in (0, 1)")
-            if self.switch_step + self.ef_ramp_steps > self.steps:
-                raise ValueError("expert-first switch + LR ramp must end before the last step")
+            if self.switch_step + self.ef_ramp_steps > self.steps - self.cooldown_steps:
+                raise ValueError("expert-first switch + LR ramp must end before the cool-down")
         elif self.expert_first_frac is not None:
             raise ValueError("expert_first_frac is only valid with routing='expert_first'")
         return self
+
+    @property
+    def warmup_steps(self) -> int:
+        return round(self.optim.warmup_frac * self.steps)
 
     @property
     def switch_step(self) -> int:
@@ -217,6 +254,7 @@ MATCHED_FIELDS: Final = (
     "batch_per_embodiment",
     "expert_first_frac",
     "ef_ramp_steps",
+    "cooldown_steps",
     "optim",
 )
 
@@ -233,3 +271,20 @@ def assert_matched_design(unified: TrainConfig, specialist: TrainConfig) -> None
         raise ValueError(
             f"{e}: unified sees {unified.samples_seen(e)} samples, specialist {specialist.samples_seen(e)}"
         )
+
+
+def branch_config(parent: TrainConfig, k: int, cooldown_frac: float) -> TrainConfig:
+    """The run that continues `parent` from step k with a linear cool-down of round(cooldown_frac * k)
+    steps. Up to step k its schedule equals the parent's, so it equals the run that was planned with
+    k constant steps (Plan.config) from the start."""
+    cd = round(cooldown_frac * k)
+    return parent.model_copy(
+        update={
+            "name": f"{parent.name}_cd{k}",
+            "steps": k + cd,
+            "cooldown_steps": cd,
+            "checkpoints": (),
+            "branch_points": (),
+            "optim": parent.optim.model_copy(update={"warmup_frac": parent.warmup_steps / (k + cd)}),
+        }
+    )

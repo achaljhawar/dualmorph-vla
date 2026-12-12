@@ -29,14 +29,14 @@ def open_loop_errors(
     seed: int = 0,
     steps: int = 10,
 ) -> Float[Tensor, "k b"]:
-    """Masked MSE (normalized units) of each frame's chunk under each of k draws. Report the mean and
-    the min over draws; padded steps past an episode's end do not count."""
+    """MSE (normalized units) of the executed part of each frame's chunk (its first exec_horizon actions,
+    what a rollout runs) under each of k draws. Report the mean and the min over draws."""
     b = batch.state.shape[0]
     if len(frame_keys) != b:
         raise ValueError(f"frame_keys has {len(frame_keys)} entries for a batch of {b}")
-    h, da = EMBODIMENTS[e].horizon, EMBODIMENTS[e].action_dim
+    h, x, da = EMBODIMENTS[e].horizon, EMBODIMENTS[e].exec_horizon, EMBODIMENTS[e].action_dim
     dev = batch.state.device
-    mask = batch.time_mask[:, :h, None].expand(-1, -1, da)
+    mask = batch.time_mask[:, :x, None].expand(-1, -1, da)
     eval_time_mask = torch.zeros(b, H_MAX, dtype=torch.bool, device=dev)
     eval_time_mask[:, :h] = True
     out = []
@@ -45,8 +45,8 @@ def open_loop_errors(
         for j in range(k):
             a0 = openloop_noise(seed, j, frame_keys, H_MAX, da).to(dev)
             pred = euler(lambda a, tau: policy.velocity(e, kv, valid, batch.state, a, tau, eval_time_mask), a0, steps)[
-                :, :h
+                :, :x
             ]
-            sq = torch.where(mask, (pred.float() - batch.actions[:, :h].float()) ** 2, 0.0)
+            sq = torch.where(mask, (pred.float() - batch.actions[:, :x].float()) ** 2, 0.0)
             out.append(sq.sum((1, 2)) / mask.sum((1, 2)).clamp(min=1))
     return torch.stack(out)

@@ -20,7 +20,7 @@ from dualmorph.config import EMBODIMENTS, H_MAX, ROBOTWIN_TASKS, TrainConfig
 from dualmorph.eval.robotwin import RoboTwinSim, _run, eval_episodes
 
 ROOT = Path(__file__).resolve().parents[1]
-H = EMBODIMENTS["aloha"].horizon
+H = EMBODIMENTS["aloha"].exec_horizon  # actions run per policy call (the plan is longer)
 
 
 def time_policy(n: int = 50) -> float:

@@ -103,8 +103,8 @@ def test_the_pilot_writes_the_plan(monkeypatch, tmp_path):
     curve = Curve(s7500=(60, 49), s10000=(70, 50), s20000=(70, 50), s30000=(70, 50))
     asked = []
 
-    def result(step: int, part: str, euler_steps: int = 10):
-        asked.append((step, part, euler_steps))
+    def result(step: int, part: str, euler_steps: int = 10, cooled: bool = True):
+        asked.append((step, part, euler_steps, cooled))
         if part == "success":
             s = curve(step)
             luck = {"click_bell": [step == 7500] * 600}  # would make 7,500 steps look best
@@ -114,10 +114,54 @@ def test_the_pilot_writes_the_plan(monkeypatch, tmp_path):
 
     log = [{"step": 2000, "h4_cross": [0], "h4_sqnorm_franka": [[1.0]] * 2, "h4_sqnorm_aloha": [[4.0]] * 2}]
     monkeypatch.setattr(pilot, "result", result)
-    monkeypatch.setattr("dualmorph.pilot.train_job", lambda cfg, root: True)
+    monkeypatch.setattr("dualmorph.pilot.train_job", lambda cfg, root, branch_from=None: True)
     monkeypatch.setattr("dualmorph.pilot.read_log", lambda d: log)
     plan, evidence = pilot.decide()
     assert (plan.steps, plan.euler_steps, plan.e_star, plan.horizon_limited) == (10000, 10, "franka", False)
     assert plan.exploratory and plan.warmup_steps == 1500
-    assert (30000, "success", 4) not in asked  # its open-loop error already differs by 10%
+    assert (30000, "success", 4, True) not in asked  # its open-loop error already differs by 10%
+    assert all(cooled for _, part, _, cooled in asked if part == "success")  # judged after their cool-down
+    assert {k for k, part, _, cooled in asked if part == "open_loop" and not cooled} == {
+        5000,
+        7500,
+        10000,
+        15000,
+        20000,
+        30000,
+    }
     assert evidence["success"][30000] == {"franka": 70.0, "aloha": 50.0}
+
+
+def test_a_checkpoint_is_judged_by_its_cool_down_branch(monkeypatch, tmp_path):
+    import json
+
+    from dualmorph.config import TrainConfig
+
+    cfg = TrainConfig.from_yaml("configs/pilot_cp_usep.yaml")
+    assert cfg.branch_points == (5000, 7500, 10000, 15000, 20000, 30000) and cfg.cooldown_steps == 0
+    trained, evaluated = [], []
+
+    def train_job(c, root, branch_from=None):
+        trained.append((c.name, c.steps, c.cooldown_steps, branch_from))
+        (root / "runs" / c.name).mkdir(parents=True)
+        (root / "runs" / c.name / f"step_{c.steps}.pt").touch()
+        return True
+
+    def eval_job(ckpt, out, euler_steps, episodes, only):
+        evaluated.append((ckpt, only))
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"{only}.json").write_text(json.dumps({"ok": True}))
+        return True
+
+    monkeypatch.setattr("dualmorph.pilot.train_job", train_job)
+    monkeypatch.setattr("dualmorph.pilot.eval_job", eval_job)
+    pilot = Pilot(tmp_path, cfg)
+    assert pilot.result(10000, "success") == {"ok": True}
+    assert pilot.result(10000, "open_loop") == {"ok": True}  # the branch is trained once
+    state = tmp_path / "runs" / "pilot_cp_usep_s99" / "state_10000.pt"
+    assert trained == [("pilot_cp_usep_s99_cd10000", 11000, 1000, state)]
+    branch = tmp_path / "runs" / "pilot_cp_usep_s99_cd10000" / "step_11000.pt"
+    assert evaluated == [(branch, "success"), (branch, "open_loop")]
+    pilot.result(5000, "open_loop", cooled=False)
+    assert evaluated[-1] == (tmp_path / "runs" / "pilot_cp_usep_s99" / "step_5000.pt", "open_loop")
+    assert len(trained) == 1

@@ -21,7 +21,7 @@ import torch
 from dualmorph import train
 from dualmorph.config import EMBODIMENTS, Embodiment, OptimConfig, TrainConfig
 from dualmorph.data.loaders import TrainingSet
-from dualmorph.data.normalize import QuantileStats
+from dualmorph.data.normalize import NormStats
 from dualmorph.trainer import Trainer
 from tests._tiny import BOTH, tiny_batch, tiny_policy
 
@@ -49,7 +49,7 @@ class _Set(TrainingSet):
         self.e: Embodiment = e
         spec = EMBODIMENTS[e]
         self.state_stats, self.action_stats = (
-            QuantileStats(q01=-np.ones(n, np.float32), q99=np.ones(n, np.float32))
+            NormStats(mean=np.zeros(n, np.float32), std=np.ones(n, np.float32))
             for n in (spec.state_dim, spec.action_dim)
         )
 
@@ -186,6 +186,21 @@ def test_a_run_does_not_start_on_a_nearly_full_disk(tiny_run, monkeypatch, tmp_p
     monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=5e9))
     with pytest.raises(OSError, match="free"):
         tiny_run(_cfg(), tmp_path / "r")
+
+
+def test_the_disk_check_counts_only_branch_states_still_to_write(tiny_run, monkeypatch, tmp_path):
+    """Kept state_<k>.pt files need room once: a resume must not ask for the ones already on disk."""
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=25e9))
+    cfg = _cfg(branch_points=(4, 8))
+    with pytest.raises(OSError, match="needs 33"):
+        tiny_run(cfg, tmp_path / "r")
+    d = tmp_path / "s"
+    d.mkdir()
+    for k in (4, 8):
+        (d / f"state_{k}.pt").touch()
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=19e9))
+    with pytest.raises(OSError, match="needs 20"):  # both states are on disk: only the base margin is asked
+        tiny_run(cfg, d, resume=True)
 
 
 def test_a_run_does_not_make_the_tree_dirty():

@@ -41,7 +41,8 @@ def _noise_padding(x: torch.Tensor, valid: int, seed: int) -> torch.Tensor:
 
 
 def test_02_time_mask_targets_and_inputs():
-    e, valid = "aloha", 13  # H_aloha = 13 of H_max = 16
+    e = "aloha"
+    valid = EMBODIMENTS[e].horizon  # H_aloha = 50 of H_max = 60
     pol = tiny_policy()
     b = tiny_batch(e)
     ref = pol.loss(e, **b.loss_kwargs(), kv_mode="coupled")
@@ -119,7 +120,7 @@ def test_05_coupled_vlm_grad():
 
 
 def test_cosine_schedule_anneals_the_lr_to_zero_after_warmup():
-    # Only the overfit test uses cosine; production runs keep warmup + constant (the default).
+    # Only the overfit test uses cosine; production runs use warmup + constant + a linear cool-down.
     batches: dict[Embodiment, StepBatch] = {e: tiny_batch(e).step_batch() for e in BOTH}
     cos = Trainer(tiny_policy(), tiny_cfg("coupled", optim=OptimConfig(warmup_frac=0.1, schedule="cosine")))
     const = Trainer(tiny_policy(), tiny_cfg("coupled"))
@@ -133,6 +134,34 @@ def test_cosine_schedule_anneals_the_lr_to_zero_after_warmup():
     assert lrs[20] == pytest.approx(5e-6)
     assert lrs[39] == pytest.approx(1.5413e-8, rel=1e-3)
     assert all(g["lr"] == pytest.approx(1e-4 if g["name"] != "vlm" else 1e-5) for g in const.optimizer.param_groups)
+
+
+def test_cool_down_ends_a_constant_rate_linearly_at_zero():
+    # Production (01a amendment, 2026-12-12): warmup, constant, then the last cooldown_steps fall linearly.
+    batches: dict[Embodiment, StepBatch] = {e: tiny_batch(e).step_batch() for e in BOTH}
+    t = Trainer(tiny_policy(), tiny_cfg("coupled", cooldown_steps=10, optim=OptimConfig(warmup_frac=0.1)))
+    lrs: list[float] = []
+    for _ in range(40):  # 4 warmup steps, 26 constant, 10 of cool-down
+        lrs.append(next(g["lr"] for g in t.optimizer.param_groups if g["name"] == "expert_aloha"))
+        t.train_step(batches)
+    assert lrs[0] == pytest.approx(2.5e-5)
+    assert lrs[3:31] == pytest.approx([1e-4] * 28)
+    assert lrs[31:] == pytest.approx([1e-4 * (40 - s) / 10 for s in range(31, 40)])
+    assert lrs[39] == pytest.approx(1e-5)  # last step: 1/10 of the rate, then 0
+
+
+def test_a_branch_from_step_k_matches_a_run_with_its_cool_down_planned_from_the_start():
+    # The pilot's cool-down branches stand in for matrix runs planned with N = k: same rate at every step.
+    from dualmorph.config import branch_config
+    from dualmorph.trainer import _warmup
+
+    base = tiny_cfg("coupled").model_dump(exclude={"steps", "optim"})
+    parent = TrainConfig(**{**base, "steps": 400, "branch_points": (200,), "optim": OptimConfig(warmup_frac=0.05)})
+    branch = branch_config(parent, 200, 0.1)
+    planned = TrainConfig(**{**base, "steps": 220, "cooldown_steps": 20, "optim": OptimConfig(warmup_frac=20 / 220)})
+    assert planned.warmup_steps == branch.warmup_steps == parent.warmup_steps == 20
+    assert [_warmup(branch, s) for s in range(220)] == [_warmup(planned, s) for s in range(220)]
+    assert [_warmup(branch, s) for s in range(200)] == [_warmup(parent, s) for s in range(200)]
 
 
 def test_06_expert_first_schedule():

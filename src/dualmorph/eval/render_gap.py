@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from dualmorph.config import EMBODIMENTS, ROBOTWIN_RT_DENOISER, ROBOTWIN_RT_SPP
+from dualmorph.config import EMBODIMENTS, ROBOTWIN_CAMERA_NEAR, ROBOTWIN_RT_DENOISER, ROBOTWIN_RT_SPP
 from dualmorph.eval.robotwin import RoboTwinSim
 from dualmorph.models.vision import feature_key
 
@@ -43,5 +43,5 @@ def rerender(sim: RoboTwinSim, task: str, episode_id: str, seed: int, actions: n
 
 def spark_feature_key() -> str:
     """Key of the Spark render cache: feature_key() plus the renderer settings, so a cache rendered at
-    another sample count is refused."""
-    return f"{feature_key()}|robotwin-{ROBOTWIN_RT_DENOISER}-{ROBOTWIN_RT_SPP}spp"
+    another sample count or camera near plane is refused."""
+    return f"{feature_key()}|robotwin-{ROBOTWIN_RT_DENOISER}-{ROBOTWIN_RT_SPP}spp-near{ROBOTWIN_CAMERA_NEAR}"

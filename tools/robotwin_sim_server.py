@@ -2,7 +2,8 @@
 
   ../../envs/robotwin/bin/python ../../tools/robotwin_sim_server.py <socket path>   (cwd: third_party/RoboTwin)
 The denoiser comes from RT_DENOISER (the client sets dualmorph.config.ROBOTWIN_RT_DENOISER), and the
-ray-tracing sample count from RT_SPP (dualmorph.config.ROBOTWIN_RT_SPP, path_depth stays at 8).
+ray-tracing sample count from RT_SPP (dualmorph.config.ROBOTWIN_RT_SPP, path_depth stays at 8), and the
+cameras' near plane from RT_NEAR (dualmorph.config.ROBOTWIN_CAMERA_NEAR).
 Episode loop semantics follow RoboTwin's eval (scripts/eval_policy_xpolicylab.py): actions are qpos
 targets taken one by one; an episode ends on eval_success or at the task's step limit.
 
@@ -83,6 +84,16 @@ def _drop_unused_cameras(env) -> None:
     cams.static_camera_name = [cams.static_camera_name[i] for i in keep]
 
 
+def _set_near(env) -> None:
+    """Pull every observed camera's near plane in to RT_NEAR. SAPIEN 3.0.3 (on the Spark) clips at 0.1 m,
+    which slices objects in the wrist views and hides the gripper fingers at grasp time; the dataset
+    frames show both (2026-12-11 diagnosis; Efficient-WAM issue #3 reports the same and the same fix)."""
+    near = float(os.environ["RT_NEAR"])
+    cams = env.cameras
+    for cam in (cams.left_camera, cams.right_camera, *cams.static_camera_list):
+        cam.set_near(near)
+
+
 def _patch_skip_render() -> list[bool]:
     """Suppress _update_render() while the returned flag holds True (inside take_action): get_obs renders
     afresh. Patched on the class: a wrapper stored on each env forms a reference cycle through its scene,
@@ -131,6 +142,7 @@ def main(address: str) -> None:
             env.setup_demo(now_ep_num=m["k"], seed=m["seed"], is_test=True, **rc.build_args(task))
             env.set_instruction(instruction=m["instruction"])
             _drop_unused_cameras(env)
+            _set_near(env)
             wire.send(conn, _obs(env))
         elif m["cmd"] == "step":
             assert env is not None

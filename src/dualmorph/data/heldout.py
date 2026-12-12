@@ -13,7 +13,7 @@ import numpy as np
 from dualmorph.data.episodes import Episode, list_episodes, read_episode
 from dualmorph.data.features import FeatureCache
 from dualmorph.data.frames import frame_batch
-from dualmorph.data.normalize import QuantileStats
+from dualmorph.data.normalize import NormStats
 from dualmorph.data.splits import split_episodes
 
 
@@ -22,8 +22,8 @@ class HeldOutSet:
         self,
         embodiment: str,
         root: Path,
-        state_stats: QuantileStats,
-        action_stats: QuantileStats,
+        state_stats: NormStats,
+        action_stats: NormStats,
         frames: Mapping[str, int] | None = None,
         every: int = 1,
     ) -> None:

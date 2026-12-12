@@ -1,6 +1,7 @@
 """Seam E (01 §7.4): a 3-step run of the real model on real data and the real feature cache."""
 
 import math
+from typing import Any
 
 import pytest
 
@@ -66,8 +67,8 @@ def test_three_step_smoke(topology, embodiments, routing, tmp_path):
     for e in embodiments:
         data = latest["data"][e]
         assert len(data["split_fingerprint"]) == 16
-        assert data["action_stats"]["q01"].shape == (EMBODIMENTS[e].action_dim,)
-        assert data["state_stats"]["q99"].shape == (EMBODIMENTS[e].state_dim,)
+        assert data["action_stats"]["mean"].shape == (EMBODIMENTS[e].action_dim,)
+        assert data["state_stats"]["std"].shape == (EMBODIMENTS[e].state_dim,)
     from dualmorph.train import load_policy
 
     ckpt = torch.load(tmp_path / "step_3.pt", map_location="cuda", weights_only=False)
@@ -131,3 +132,68 @@ def test_compiled_training_matches_eager():
     (le, we), (lc, wc) = out[False], out[True]
     assert lc == pytest.approx(le, rel=1e-2)
     assert ((wc - we).norm() / we.norm()).item() < 1e-3
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(1200)  # three model loads
+def test_a_cool_down_branch_equals_the_run_planned_with_it(tmp_path):
+    """The pilot judges checkpoint k by a cool-down branched off its saved state; a matrix run planned with
+    N = k trains straight through. Same seed, same data order, same rate at every step: same weights."""
+    if not _cache_complete("aloha"):
+        pytest.skip("feature cache still building")
+    import torch
+
+    from dualmorph.config import OptimConfig, branch_config
+    from dualmorph.train import run
+
+    base: dict[str, Any] = dict(routing="coupled", topology="specialist", embodiments=("aloha",), seed=0,
+                                batch_per_embodiment=2, compile=False)  # fmt: skip
+    parent = TrainConfig(name="p", steps=8, branch_points=(4, 8), optim=OptimConfig(warmup_frac=2 / 8), **base)
+    run(parent, device="cuda", log=lambda r: None, save_dir=tmp_path / "p")
+    assert {p.name for p in (tmp_path / "p").glob("state_*.pt")} == {"state_4.pt", "state_8.pt"}
+    branch = branch_config(parent, 4, 1.0)  # 4 constant steps + 4 of cool-down
+    out = run(branch, device="cuda", log=lambda r: None, save_dir=tmp_path / "b",
+              branch_from=tmp_path / "p" / "state_4.pt")  # fmt: skip
+    assert out["seen"] == {"aloha": 16}
+    planned = TrainConfig(name="n", steps=8, cooldown_steps=4, optim=OptimConfig(warmup_frac=2 / 8), **base)
+    run(planned, device="cuda", log=lambda r: None, save_dir=tmp_path / "n")
+
+    def weights(d, n):
+        w = torch.load(d / f"step_{n}.pt", map_location="cpu", weights_only=False)["policy"]
+        return torch.cat([v.flatten().float() for v in w.values()])
+
+    wb, wn, wp = weights(tmp_path / "b", 8), weights(tmp_path / "n", 8), weights(tmp_path / "p", 8)
+    assert ((wb - wn).norm() / wn.norm()).item() < 1e-4  # bf16 compute is not bitwise repeatable on the GPU
+    assert ((wp - wn).norm() / wn.norm()).item() > 10 * ((wb - wn).norm() / wn.norm()).item()  # the rate mattered
+
+    bad = branch.model_copy(update={"seed": 1})
+    with pytest.raises(ValueError, match="cannot branch"):
+        run(bad, device="cuda", log=lambda r: None, save_dir=tmp_path / "x", branch_from=tmp_path / "p" / "state_4.pt")
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(900)
+def test_a_crash_while_saving_a_branch_point_does_not_lose_it(tmp_path, monkeypatch):
+    """Step k is both a resume point and a branch point. A crash while state_k.pt is written must not
+    leave a latest.pt@k behind, or the resume starts after k and state_k.pt never exists."""
+    if not _cache_complete("aloha"):
+        pytest.skip("feature cache still building")
+    from dualmorph import train
+    from dualmorph.config import OptimConfig
+
+    cfg = TrainConfig(name="c", routing="coupled", topology="specialist", embodiments=("aloha",), seed=0,
+                      batch_per_embodiment=2, compile=False, steps=6, branch_points=(4, 6),
+                      optim=OptimConfig(warmup_frac=2 / 6))  # fmt: skip
+    real = train.save_resume_point
+
+    def crash_once(save_dir, k, *a, name="latest.pt", **kw):
+        if name == "state_4.pt" and not (save_dir / ".crashed").exists():
+            (save_dir / ".crashed").touch()
+            raise OSError("disk went away")
+        return real(save_dir, k, *a, name=name, **kw)
+
+    monkeypatch.setattr(train, "save_resume_point", crash_once)
+    with pytest.raises(OSError, match="disk went away"):
+        train.run(cfg, device="cuda", log=lambda r: None, save_dir=tmp_path / "c", resume_every=4)
+    train.run(cfg, device="cuda", log=lambda r: None, save_dir=tmp_path / "c", resume_every=4, resume=True)
+    assert {p.name for p in (tmp_path / "c").glob("state_*.pt")} == {"state_4.pt", "state_6.pt"}

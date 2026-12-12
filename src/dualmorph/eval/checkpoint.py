@@ -41,7 +41,7 @@ from dualmorph.config import (
 )
 from dualmorph.data.features import FeatureCache
 from dualmorph.data.heldout import HeldOutSet
-from dualmorph.data.normalize import QuantileStats
+from dualmorph.data.normalize import NormStats
 from dualmorph.eval.open_loop import open_loop_errors
 from dualmorph.eval.policy import BatchPolicy, CompiledDualMorphPolicy
 from dualmorph.eval.render_gap import spark_feature_key
@@ -74,10 +74,15 @@ class Checkpoint:
         policy.load_state_dict(self._weights)
         return policy.eval()
 
-    def stats(self, e: Embodiment) -> tuple[QuantileStats, QuantileStats]:
+    def stats(self, e: Embodiment) -> tuple[NormStats, NormStats]:
         """(state, action) statistics of the training split."""
         d = self._data[e]
-        return QuantileStats(**d["state_stats"]), QuantileStats(**d["action_stats"])
+        if "q01" in d["state_stats"]:
+            raise ValueError(
+                f"{e}: this checkpoint was trained with quantile [q01, q99] normalization, "
+                "replaced by mean/std in the 2026-12-12 amendment; it cannot be evaluated here"
+            )
+        return NormStats(**d["state_stats"]), NormStats(**d["action_stats"])
 
     def split(self, e: Embodiment) -> str:
         return self._data[e]["split_fingerprint"]

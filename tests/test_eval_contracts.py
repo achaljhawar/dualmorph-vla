@@ -18,6 +18,35 @@ def _needs_robotwin():
 
 @pytest.mark.slow
 @pytest.mark.timeout(1200)
+def test_wrist_cameras_see_what_the_dataset_saw_mid_episode():
+    """Replayed demo actions: wrist frames at every chunk boundary render like the dataset's. Frame 0 alone
+    missed SAPIEN 3.0.3's 0.1 m near plane, which only clips once the gripper is close to an object.
+    Measured 2026-12-12 on these 3 tasks, median wrist MAE per task: 3.5-4.0 at 0.1 m, 1.0-1.3 at 0.01 m
+    (single worst frames are noisy: 20-36 vs 7-19). Threshold 2.5, between the two."""
+    from dualmorph.data.episodes import ROBOTWIN_SETTING, read_episode
+    from dualmorph.data.images import decode_frame
+    from dualmorph.eval.robotwin import RoboTwinSim
+
+    _needs_robotwin()
+    data = ROOT / "data/robotwin/extracted"
+    median: dict[str, float] = {}
+    with RoboTwinSim() as sim:
+        for task in ("beat_block_hammer", "place_empty_cup", "move_can_pot"):
+            seed = int((data / task / ROBOTWIN_SETTING / "seed.txt").read_text().split()[0])
+            ep = read_episode("aloha", data, task, "episode0")
+            m, t, maes = sim.reset(task, seed, 0, "x"), 0, []
+            while t + 13 <= len(ep.actions) and not m["done"]:
+                m = sim.step(ep.actions[t : t + 13])
+                t += 13
+                for cam in ("left_camera", "right_camera"):
+                    ref = decode_frame(ep.frames[cam][t], "aloha").astype(np.float32)
+                    maes.append(float(np.abs(m[cam].astype(np.float32) - ref).mean()))
+            median[task] = float(np.median(maes))
+    assert max(median.values()) < 2.5, median
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(1200)
 def test_robotwin_eval_uses_optix_and_passes_render_parity():
     """Frame 0 of our simulator, reset to a recorded demo's seed, renders like the dataset frame (Day 0).
 

@@ -12,7 +12,7 @@ import torch
 from torch import Tensor
 
 from dualmorph.config import EMBODIMENTS, H_MAX, MAX_INSTRUCTION_TOKENS_BY_EMB, Embodiment
-from dualmorph.data.normalize import QuantileStats, decode, encode
+from dualmorph.data.normalize import NormStats, decode, encode
 from dualmorph.models.flow import euler
 from dualmorph.models.policy import Policy as ModelPolicy
 from dualmorph.models.policy import PrefixInputs
@@ -58,8 +58,8 @@ class CompiledDualMorphPolicy:
         vision_encode: Callable[[np.ndarray], Tensor],
         tokenizer: Any,
         embodiment: Embodiment,
-        state_stats: QuantileStats,
-        action_stats: QuantileStats,
+        state_stats: NormStats,
+        action_stats: NormStats,
         *,
         device: str | torch.device = "cuda",
         euler_steps: int = 10,
@@ -136,8 +136,8 @@ class CompiledDualMorphPolicy:
                     torch.compiler.cudagraph_mark_step_begin()
                 return self._velocity(self.embodiment, kv, valid, state, a, tau, time_mask)
 
-            pred = euler(velocity, a0, self.euler_steps)[0, : spec.horizon].float().cpu().numpy()
-        return decode(pred, self.action_stats)
+            pred = euler(velocity, a0, self.euler_steps)[0, : spec.exec_horizon].float().cpu().numpy()
+        return decode(pred, self.action_stats)  # plan spec.horizon ahead, execute the first exec_horizon
 
     def act(self, obs: Obs) -> np.ndarray:
         return self.act_batch([obs], [self._stream])[0]

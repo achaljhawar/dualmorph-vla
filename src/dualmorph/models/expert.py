@@ -111,3 +111,19 @@ def init_(module: nn.Module, g: torch.Generator, std: float = 0.02) -> None:
             nn.init.ones_(p)
         else:
             nn.init.zeros_(p)
+
+
+# SmolVLA's state_proj and action_in_proj are nn.Linear(32, width) on inputs padded to 32: PyTorch's
+# default init, U(-1/sqrt(32), 1/sqrt(32)) for weights and biases. Our std-0.02 init made the joint
+# positions and noisy actions enter ~5x weaker, and training never caught up (state_in rms 0.018 ->
+# 0.021 in 10k steps); a 3-task ALOHA model then followed only 39% of a nudge to its joints (01a
+# amendment, 2026-12-12).
+INPUT_INIT_FAN_IN = 32
+
+
+def init_inputs_(stem: Stem, g: torch.Generator) -> None:
+    """Re-draw the state and action input projections (weights and biases) at SmolVLA's scale."""
+    bound = 1 / math.sqrt(INPUT_INIT_FAN_IN)
+    for lin in (stem.state_in, stem.action_in):
+        for p in (lin.weight, lin.bias):
+            nn.init.uniform_(p, -bound, bound, generator=g)

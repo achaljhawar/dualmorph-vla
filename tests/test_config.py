@@ -8,8 +8,10 @@ from dualmorph.config import (
     H_MAX,
     ROBOTWIN_INFEASIBLE_ON_SPARK,
     ROBOTWIN_TASKS,
+    OptimConfig,
     TrainConfig,
     assert_matched_design,
+    branch_config,
 )
 
 BASE = dict(name="t", seed=0, steps=1000)
@@ -26,11 +28,11 @@ def spec(e, **kw):
 
 def test_day0_interface_constants():
     f, a = EMBODIMENTS["franka"], EMBODIMENTS["aloha"]
-    assert (f.state_dim, f.action_dim, f.n_views, f.horizon) == (8, 7, 2, 16)
-    assert (a.state_dim, a.action_dim, a.n_views, a.horizon) == (14, 14, 3, 13)
+    assert (f.state_dim, f.action_dim, f.n_views, f.horizon, f.exec_horizon) == (8, 7, 2, 60, 16)
+    assert (a.state_dim, a.action_dim, a.n_views, a.horizon, a.exec_horizon) == (14, 14, 3, 50, 13)
     assert f.image_transform == "rot180" and a.image_transform == "identity"
     assert f.image_codec == "standard" and a.image_codec == "robotwin_bitstream"
-    assert H_MAX == 16
+    assert H_MAX == 60
 
 
 @pytest.mark.parametrize(
@@ -48,6 +50,13 @@ def test_day0_interface_constants():
         dict(routing="expert_first", expert_first_frac=0.99),  # switch + 500-step ramp overruns
         dict(steps=0),
         dict(unknown_knob=1),
+        dict(cooldown_steps=-1),
+        dict(cooldown_steps=990),  # starts inside the 5% warmup
+        dict(cooldown_steps=100, optim=dict(schedule="cosine")),
+        dict(cooldown_steps=100, branch_points=(500,)),
+        dict(branch_points=(0,)),
+        dict(branch_points=(1001,)),
+        dict(routing="expert_first", expert_first_frac=0.45, cooldown_steps=100),  # ramp runs into the cool-down
     ],
 )
 def test_illegal_configs_rejected(bad):
@@ -89,6 +98,7 @@ def test_matched_design_accepts_pair():
         dict(routing="frozen"),
         dict(batch_per_embodiment=16),
         dict(optim=dict(lr_vlm=2e-5)),
+        dict(cooldown_steps=100),
     ],
 )
 def test_matched_design_rejects_mismatch(diff):
@@ -104,3 +114,14 @@ def test_matched_design_argument_order():
 def test_robotwin_task_set_is_16_feasible_tasks():
     assert len(set(ROBOTWIN_TASKS)) == len(ROBOTWIN_TASKS) == 16
     assert not set(ROBOTWIN_TASKS) & set(ROBOTWIN_INFEASIBLE_ON_SPARK)
+
+
+def test_branch_config_is_the_parent_with_a_cool_down():
+    parent = cfg(steps=30000, checkpoints=(5000,), branch_points=(5000, 30000), optim=OptimConfig(warmup_frac=0.05))
+    b = branch_config(parent, 5000, 0.1)
+    assert (b.name, b.steps, b.cooldown_steps, b.checkpoints, b.branch_points) == ("t_cd5000", 5500, 500, (), ())
+    assert b.warmup_steps == parent.warmup_steps == 1500
+    assert b.model_dump(exclude={"name", "steps", "cooldown_steps", "checkpoints", "branch_points", "optim"}) == (
+        parent.model_dump(exclude={"name", "steps", "cooldown_steps", "checkpoints", "branch_points", "optim"})
+    )
+    assert b.optim.model_dump(exclude={"warmup_frac"}) == parent.optim.model_dump(exclude={"warmup_frac"})

@@ -56,7 +56,7 @@ def test_detectable_effect():
 
 
 def _write(root: Path, name: str, rates: dict[str, float], gap: float = 0.0) -> None:
-    d = root / "evals" / name / "step_100"
+    d = root / "evals" / name / "step_110"  # N = 100 constant steps + a 10-step cool-down
     d.mkdir(parents=True)
     tasks = {e: {"t": [i < 10 * rate for i in range(1000)]} for e, rate in rates.items()}
     (d / "success.json").write_text(json.dumps(tasks))
@@ -217,7 +217,7 @@ def test_h2_runs_without_the_specialist_of_a_body_that_showed_no_interference(tm
     _block(tmp_path, "cp", {"franka": 0.0, "aloha": -8.0})
     _block(tmp_path, "ef", {"franka": 0.0, "aloha": -1.0})
     for k in PLAN.seeds:
-        for f in (tmp_path / f"evals/ef_sf_s{k}/step_100").iterdir():
+        for f in (tmp_path / f"evals/ef_sf_s{k}/step_110").iterdir():
             f.unlink()
     _logs(tmp_path, cross=-1.0)
     out = analysis.report(Results(PLAN, tmp_path))

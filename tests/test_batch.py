@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from dualmorph.config import H_MAX
+from dualmorph.config import EMBODIMENTS, H_MAX
 from dualmorph.data.loaders import TrainingSet
 from tests.test_episodes import _robotwin_episode
 
@@ -13,17 +13,19 @@ def _ramp_tasks(root, n=20):
         _robotwin_episode(root, "click_bell", k, 10.0 + np.tile(np.arange(k + 4.0)[:, None], (1, 14)))
 
 
-def test_padding_past_episode_end_is_zero_after_normalization(tmp_path):
+def test_end_of_episode_holds_still_and_horizon_padding_is_zero_after_normalization(tmp_path):
     _ramp_tasks(tmp_path)
     ts = TrainingSet("aloha", tmp_path)
     last = max(range(len(ts)), key=lambda i: ts.frame_of(i)[2])  # last frame of the longest episode
+    h = EMBODIMENTS["aloha"].horizon
 
     b = ts.batch(np.array([last]))
 
     assert b["actions"].shape == (1, H_MAX, 14) and b["state"].shape == (1, 14)
-    assert b["time_mask"][0].tolist() == [True] + [False] * (H_MAX - 1)  # one action left in the episode
-    assert not b["actions"][0, 1:].any()  # padding stays 0, not encode(0) = -1
-    assert b["actions"][0, 0, 0] == 1.0  # the real step is the largest training action: clips to +1
+    assert b["time_mask"][0].tolist() == [True] * h + [False] * (H_MAX - h)
+    np.testing.assert_array_equal(b["actions"][0, 1:h], np.repeat(b["actions"][0, :1], h - 1, 0))  # held still
+    assert not b["actions"][0, h:].any()  # padding past the horizon stays 0, not encode(0)
+    assert b["actions"][0, 0, 0] > 1.0  # the largest training action, more than 1 std out: nothing clips it
 
 
 def test_view_mask_marks_the_cameras_each_embodiment_has(tmp_path):
@@ -61,4 +63,4 @@ def test_normalization_stats_never_see_heldout_episodes(tmp_path):
 
     ts = TrainingSet("aloha", tmp_path)
 
-    assert ts.action_stats.q99.max() < 1e3 and ts.state_stats.q99.max() < 1e3
+    assert np.abs(ts.action_stats.mean).max() < 1e3 and np.abs(ts.state_stats.mean).max() < 1e3

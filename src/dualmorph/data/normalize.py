@@ -1,4 +1,11 @@
-"""Per-embodiment quantile action normalization: [q01, q99] -> [-1, 1] (01 §6 Phase 1, invariant #11)."""
+"""Per-embodiment normalization: (x - mean) / std of the training split, and nothing clipped
+(01a amendment, 2026-12-12; was [q01, q99] -> [-1, 1] with a clip).
+
+Why: the quantile range squeezed most ALOHA joints 1.3-4x more than SmolVLA's mean/std, so the same
+normalized error cost that much more in radians, and the clip changed real demo actions (recorded
+qpos replays: 102/110 raw, 86/110 clipped). With both changed (and two more fixes), a 3-task ALOHA
+model's error on its own demos fell from 0.031-0.038 to 0.008-0.013 rad.
+"""
 
 from __future__ import annotations
 
@@ -6,39 +13,38 @@ from dataclasses import dataclass
 
 import numpy as np
 
-EPS = 1e-6  # minimum fitted range; narrower dimensions are treated as constant
+EPS = 1e-6  # minimum fitted std; narrower dimensions are treated as constant
+MIN_STD = 1e-3  # a dimension with EPS <= std < MIN_STD would turn tiny sim deviations into huge unclipped inputs
 
 
 @dataclass(frozen=True)
-class QuantileStats:
-    q01: np.ndarray
-    q99: np.ndarray
+class NormStats:
+    mean: np.ndarray
+    std: np.ndarray
 
     @classmethod
-    def fit(cls, actions: np.ndarray) -> QuantileStats:
-        """actions: (N, D) training-split actions of one embodiment.
-
-        Binary dimensions (the gripper: at most two distinct values) use their min and max, so a
-        state that occurs in under 1% of frames is not quantiled away into a constant.
-        """
-        q01, q99 = np.quantile(actions, [0.01, 0.99], axis=0)
-        binary = np.array([np.unique(col).size <= 2 for col in actions.T])
-        q01 = np.where(binary, actions.min(axis=0), q01)
-        q99 = np.where(binary, actions.max(axis=0), q99)
-        return cls(q01=q01, q99=q99)
-
-
-def _span(stats: QuantileStats) -> tuple[np.ndarray, np.ndarray]:
-    width = stats.q99 - stats.q01
-    const = width < EPS
-    return np.where(const, 1.0, width), const
+    def fit(cls, x: np.ndarray) -> NormStats:
+        """x: (N, D) training-split states or actions of one embodiment. Refuses near-constant dimensions:
+        nothing is clipped, so they must be constant (treated as such) or clearly varying (smallest real
+        std: 0.014, Franka gripper)."""
+        mean, std = x.mean(axis=0, dtype=np.float64), x.std(axis=0, dtype=np.float64)
+        narrow = np.flatnonzero((std >= EPS) & (std < MIN_STD))
+        if narrow.size:
+            raise ValueError(f"dimensions {narrow.tolist()} barely vary (std {std[narrow].tolist()}); "
+                             "unclipped normalization would blow them up")
+        return cls(mean=mean, std=std)
 
 
-def encode(a: np.ndarray, stats: QuantileStats) -> np.ndarray:
-    width, const = _span(stats)
-    return np.where(const, 0.0, np.clip(2.0 * (a - stats.q01) / width - 1.0, -1.0, 1.0))
+def _scale(stats: NormStats) -> tuple[np.ndarray, np.ndarray]:
+    const = stats.std < EPS
+    return np.where(const, 1.0, stats.std), const
 
 
-def decode(y: np.ndarray, stats: QuantileStats) -> np.ndarray:
-    width, const = _span(stats)
-    return np.where(const, stats.q01, (y + 1.0) / 2.0 * width + stats.q01)
+def encode(a: np.ndarray, stats: NormStats) -> np.ndarray:
+    std, const = _scale(stats)
+    return np.where(const, 0.0, (a - stats.mean) / std)
+
+
+def decode(y: np.ndarray, stats: NormStats) -> np.ndarray:
+    std, const = _scale(stats)
+    return np.where(const, stats.mean, y * std + stats.mean)

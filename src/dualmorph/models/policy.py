@@ -16,7 +16,7 @@ from jaxtyping import Bool, Float, Int
 from torch import Tensor, nn
 
 from dualmorph.config import EMBODIMENTS, H_MAX, Embodiment, Topology
-from dualmorph.models.expert import ExpertTrunk, Stem, init_, tau_embedding
+from dualmorph.models.expert import ExpertTrunk, Stem, init_, init_inputs_, tau_embedding
 from dualmorph.models.flow import euler, fm_loss, interpolate
 from dualmorph.models.vlm import KV, VLMPrefix, route_kv
 from dualmorph.rng import make_stream
@@ -71,6 +71,9 @@ class Policy(nn.Module):
         for e in embodiments:
             g = make_stream(seed, f"{e}_init").torch
             init_(self.stems[e], g)
+            stem = self.stems[e]
+            assert isinstance(stem, Stem)
+            init_inputs_(stem, g)
             if e in self.trunks:
                 init_(self.trunks[e], g)
         if "shared" in self.trunks:

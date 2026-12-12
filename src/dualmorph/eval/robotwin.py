@@ -3,6 +3,7 @@ the policy runs here. Day-0 fixes and our contracts:
 
 - the OptiX denoiser (ROBOTWIN_RT_DENOISER): SAPIEN's OIDN fails silently on GB10;
 - ray-tracing sample count ROBOTWIN_RT_SPP (Gold Standard: 16 spp at path_depth=8, passing RENDER_PARITY_MAE);
+- the cameras' near plane ROBOTWIN_CAMERA_NEAR: SAPIEN 3.0.3's 0.1 m clips the gripper out of the wrist views;
 - eval seeds and instructions are frozen once, expert-filtered on the Spark (reports/robotwin_eval_seeds),
   so every condition faces the same scenes with the same words;
 - every rollout records seed, instruction and executed actions, and replays exactly;
@@ -34,6 +35,7 @@ import numpy as np
 from dualmorph.config import (
     EMBODIMENTS,
     EVAL_EPISODES_PER_TASK,
+    ROBOTWIN_CAMERA_NEAR,
     ROBOTWIN_RT_DENOISER,
     ROBOTWIN_RT_SPP,
     ROBOTWIN_TASKS,
@@ -74,7 +76,8 @@ class RoboTwinSim:
     def _command(self, address: str) -> str:
         return (
             f". {ROOT}/tools/robotwin_env.sh && cd {ROOT}/third_party/RoboTwin && "
-            f"RT_DENOISER={ROBOTWIN_RT_DENOISER} RT_SPP={self.spp} exec {ROOT}/envs/robotwin/bin/python -W ignore "
+            f"RT_DENOISER={ROBOTWIN_RT_DENOISER} RT_SPP={self.spp} RT_NEAR={ROBOTWIN_CAMERA_NEAR} "
+            f"exec {ROOT}/envs/robotwin/bin/python -W ignore "
             f"{ROOT}/tools/robotwin_sim_server.py {address}"
         )
 

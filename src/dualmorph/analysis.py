@@ -96,7 +96,7 @@ class Results:
         self.plan, self.root = plan, root
 
     def eval_dir(self, name: str) -> Path:
-        return self.root / "evals" / name / f"step_{self.plan.steps}"
+        return self.root / "evals" / name / f"step_{self.plan.total_steps}"
 
     def complete(self, name: str) -> bool:
         return all((self.eval_dir(name) / f).exists() for f in ("success.json", "open_loop.json"))

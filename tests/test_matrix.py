@@ -24,10 +24,28 @@ def test_the_whole_matrix_is_36_distinct_runs():
 
 def test_runs_follow_the_spec():
     (ef, *_) = [c for c in PLAN.expert_first_block(["aloha"]) if c.topology == "unified_sep_expert"]
-    assert (ef.switch_step, ef.ef_ramp_steps, ef.steps, ef.batch_per_embodiment) == (2000, 500, 10000, 32)
+    # N = 10,000 constant-rate steps, then a 1,000-step cool-down (01a amendment, 2026-12-12)
+    assert (ef.switch_step, ef.ef_ramp_steps, ef.steps, ef.cooldown_steps, ef.batch_per_embodiment) == (
+        2200,
+        500,
+        11000,
+        1000,
+        32,
+    )
+    from dualmorph.config import branch_config
+
+    pilot = TrainConfig.from_yaml("configs/pilot_cp_usep.yaml")
     for n in (5000, 7500, 10000, 15000, 20000):  # the pilot's 1,500 warmup steps at every N
         c = Plan(steps=n, euler_steps=4, e_star="franka").coupled_block()[0]
-        assert round(c.optim.warmup_frac * c.steps) == 1500
+        assert c.warmup_steps == 1500 and c.cooldown_steps == round(0.1 * n) and c.steps == n + c.cooldown_steps
+        # the run planned with N = n has the schedule of the pilot's cool-down branch at n
+        b = branch_config(pilot, n, 0.1)
+        assert (b.steps, b.cooldown_steps, b.warmup_steps, b.optim.schedule) == (
+            c.steps,
+            c.cooldown_steps,
+            1500,
+            "constant",
+        )
     assert all(c.optim.lr_vlm == 1e-5 and c.optim.lr_expert == 1e-4 for c in PLAN.coupled_block())
 
 
@@ -186,12 +204,12 @@ def test_status(fake, tmp_path, capsys):
     d.mkdir(parents=True)
     (d / "log.jsonl").write_text('{"step": 400, "loss": 1.0}\n')
     fake.train(ALL[0], tmp_path)
-    out = tmp_path / "evals/cp_sf_s0/step_10000"
-    fake.evaluate(d.parent / "cp_sf_s0/step_10000.pt", out, euler_steps=10, episodes=30)
+    out = tmp_path / "evals/cp_sf_s0/step_11000"
+    fake.evaluate(d.parent / "cp_sf_s0/step_11000.pt", out, euler_steps=10, episodes=30)
     assert matrix.main(["--plan", str(f), "--root", str(tmp_path), "--status"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].split(maxsplit=1) == ["cp_sf_s0", "franka 60.0%"]
-    assert lines[1].split(maxsplit=1) == ["cp_sa_s0", "training, step 400 of 10000"]
+    assert lines[1].split(maxsplit=1) == ["cp_sa_s0", "training, step 400 of 11000"]
     assert lines[2].split(maxsplit=1) == ["cp_usep_s0", "waiting"] and len(lines) == 21
 
 

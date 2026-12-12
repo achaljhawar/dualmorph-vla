@@ -34,13 +34,17 @@ class StepBatch:
 
 
 def _warmup(cfg: TrainConfig, step: int) -> float:
-    """Linear warmup over warmup_frac of the run, then constant (so a checkpoint at step k of a long
-    run equals the end of a k-step run with the same warmup, which the pilot's choice of N needs).
+    """Linear warmup over warmup_frac of the run, constant, then a linear cool-down to 0 over the last
+    cfg.cooldown_steps. Up to the cool-down, step k of a long run equals step k of a shorter run with the
+    same warmup steps, so the pilot can branch a cool-down off any of its checkpoints.
     schedule="cosine" (overfit test only) multiplies in a cosine annealing to 0 at the last step."""
-    n = round(cfg.optim.warmup_frac * cfg.steps)
+    n = cfg.warmup_steps
     f = 1.0 if n == 0 else min(1.0, (step + 1) / n)
     if cfg.optim.schedule == "cosine":
         f *= 0.5 * (1 + math.cos(math.pi * min(step, cfg.steps) / cfg.steps))
+    start = cfg.steps - cfg.cooldown_steps
+    if cfg.cooldown_steps and step >= start:
+        f *= max(0.0, (cfg.steps - step) / cfg.cooldown_steps)
     return f
 
 

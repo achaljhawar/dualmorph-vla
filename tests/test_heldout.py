@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 
 from dualmorph.data.episodes import list_episodes
-from dualmorph.data.normalize import QuantileStats
+from dualmorph.data.normalize import NormStats
 from dualmorph.data.splits import split_episodes
 from tests.test_batch import _ramp_tasks
 
-STATS = QuantileStats(q01=np.zeros(14), q99=np.full(14, 100.0))  # encode(x) = x / 50 - 1
+STATS = NormStats(mean=np.full(14, 50.0), std=np.full(14, 50.0))  # encode(x) = x / 50 - 1
 
 
 def _heldout(root, **kw):

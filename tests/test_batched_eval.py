@@ -168,7 +168,7 @@ def test_an_action_does_not_depend_on_which_requests_arrive_together(e):
     obs = [
         Obs(
             tuple(rng.integers(0, 255, (*spec.image_hw, 3), dtype=np.uint8) for _ in range(spec.n_views)),
-            ((policy.state_stats.q01 + policy.state_stats.q99) / 2).astype(np.float32),
+            policy.state_stats.mean.astype(np.float32),
             f"pick up object {i}",
         )
         for i in range(5)
@@ -254,7 +254,7 @@ def test_evaluating_the_same_checkpoint_twice_on_libero_differs_only_by_renderer
 def test_eval_policy_computes_what_training_computed():
     """The evaluator's forward pass equals the training one: bf16 weights under autocast, with
     positions, state, noise and flow time in fp32."""
-    from dualmorph.data.normalize import QuantileStats
+    from dualmorph.data.normalize import NormStats
     from dualmorph.eval.policy import CompiledDualMorphPolicy, Obs
     from dualmorph.models.policy import PrefixInputs
     from dualmorph.rng import make_stream
@@ -263,7 +263,7 @@ def test_eval_policy_computes_what_training_computed():
 
     _needs_cuda()
     spec = EMBODIMENTS["franka"]
-    unit = {n: QuantileStats(q01=-np.ones(n, np.float32), q99=np.ones(n, np.float32)) for n in (8, 7)}
+    unit = {n: NormStats(mean=np.zeros(n, np.float32), std=np.ones(n, np.float32)) for n in (8, 7)}
     rng = np.random.default_rng(0)
     feats = torch.from_numpy(rng.normal(size=(2, IMG_TOKENS, D_VLM)).astype(np.float32)).to("cuda", torch.bfloat16)
     state = rng.uniform(-1, 1, 8).astype(np.float32)
@@ -288,13 +288,16 @@ def test_eval_policy_computes_what_training_computed():
     a0 = torch.randn((1, H_MAX, spec.action_dim), generator=make_stream(3, "franka").torch).cuda()
     with torch.autocast("cuda", dtype=torch.bfloat16):
         want = train.predict_chunk("franka", prefix, torch.from_numpy(state)[None].cuda(), a0)
-    np.testing.assert_allclose(got, want[0].float().cpu().numpy(), atol=1e-6)
+    assert got.shape == (spec.exec_horizon, spec.action_dim)  # plans spec.horizon, executes the first 0.8 s
+    np.testing.assert_allclose(got, want[0, : spec.exec_horizon].float().cpu().numpy(), atol=1e-6)
 
 
 def test_spark_render_cache_key_names_the_renderer():
-    """A cache rendered at another sample count must be refused, not read as today's renderer."""
+    """A cache rendered at another sample count or near plane must be refused, not read as today's renderer."""
+    from dualmorph.config import ROBOTWIN_CAMERA_NEAR
     from dualmorph.eval.render_gap import spark_feature_key
     from dualmorph.models.vision import feature_key
 
     assert spark_feature_key() != feature_key()
     assert f"{ROBOTWIN_RT_SPP}spp" in spark_feature_key()
+    assert f"near{ROBOTWIN_CAMERA_NEAR}" in spark_feature_key()

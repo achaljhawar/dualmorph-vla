@@ -11,7 +11,7 @@ import numpy as np
 from dualmorph.data.features import FeatureCache
 from dualmorph.data.episodes import Episode, list_episodes, read_episode
 from dualmorph.data.frames import frame_batch
-from dualmorph.data.normalize import QuantileStats
+from dualmorph.data.normalize import NormStats
 from dualmorph.data.splits import split_episodes
 
 
@@ -31,8 +31,8 @@ class TrainingSet:
         self._episode = np.repeat(np.arange(len(lengths)), lengths)
         self._t = np.concatenate([np.arange(n) for n in lengths])
         # Fitted on training frames only; saved with the checkpoint for decoding at eval time.
-        self.state_stats = QuantileStats.fit(np.concatenate([ep.state for ep in self._episodes]))
-        self.action_stats = QuantileStats.fit(np.concatenate([ep.actions for ep in self._episodes]))
+        self.state_stats = NormStats.fit(np.concatenate([ep.state for ep in self._episodes]))
+        self.action_stats = NormStats.fit(np.concatenate([ep.actions for ep in self._episodes]))
 
     def __len__(self) -> int:
         return len(self._episode)

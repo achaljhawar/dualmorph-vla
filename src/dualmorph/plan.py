@@ -11,6 +11,7 @@ from typing import Final, Literal, get_args
 from pydantic import Field
 
 from dualmorph.config import (
+    COOLDOWN_FRAC,
     EVAL_EPISODES_PER_TASK,
     Embodiment,
     OptimConfig,
@@ -36,7 +37,7 @@ EXPERT_FIRST_FRAC: Final = 0.2
 class Plan(_Frozen):
     """What the pilot decides (steps, euler_steps, e_star), plus the constants fixed before it."""
 
-    steps: int = Field(gt=0)
+    steps: int = Field(gt=0)  # N: constant-rate steps; each run adds a cool-down of round(cooldown_frac x N)
     euler_steps: Literal[4, 10]
     e_star: Embodiment  # H1-dir: the body predicted to lose more
     horizon_limited: bool = False  # the pilot found no plateau, so steps is the cap
@@ -44,6 +45,7 @@ class Plan(_Frozen):
     seeds: tuple[int, ...] = (0, 1, 2, 3, 4)
     extra_seeds: tuple[int, ...] = (5, 6, 7, 8, 9)  # coupled block only, if H1 is inconclusive on `seeds`
     warmup_steps: int = 1500  # as in the 30k pilot, so an N-step run matches its step-N checkpoint
+    cooldown_frac: float = COOLDOWN_FRAC  # as the pilot's branches, so a run matches the pilot's cooled N
     ef_ramp_steps: int = 500
     batch_per_embodiment: int = 32
     diag_every: int = 200
@@ -52,6 +54,15 @@ class Plan(_Frozen):
     @classmethod
     def load(cls, path: Path) -> Plan:
         return cls.model_validate_json(path.read_text())
+
+    @property
+    def cooldown_steps(self) -> int:
+        return round(self.cooldown_frac * self.steps)
+
+    @property
+    def total_steps(self) -> int:
+        """Where every run of the matrix ends, and the checkpoint that is evaluated."""
+        return self.steps + self.cooldown_steps
 
     def extended(self) -> Plan:
         """This plan with the extra seeds among its seeds."""
@@ -69,12 +80,13 @@ class Plan(_Frozen):
             topology=topology,
             embodiments=embodiments,
             seed=seed,
-            steps=self.steps,
+            steps=self.total_steps,
+            cooldown_steps=self.cooldown_steps,
             batch_per_embodiment=self.batch_per_embodiment,
             expert_first_frac=EXPERT_FIRST_FRAC if ef else None,
             ef_ramp_steps=self.ef_ramp_steps,
             diag_every=self.diag_every,
-            optim=OptimConfig(warmup_frac=self.warmup_steps / self.steps),
+            optim=OptimConfig(warmup_frac=self.warmup_steps / self.total_steps),
         )
 
     def primary(self, routing: Routing, embodiments: Sequence[Embodiment]) -> list[TrainConfig]:

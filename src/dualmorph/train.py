@@ -5,6 +5,7 @@ python -m dualmorph.train <config.yaml> [--dry-run] [--resume] [--pair <speciali
 without touching the GPU or the data (the 3-step model run is tests/test_train_smoke.py, on the GPU).
 A real run refuses a dirty tree (untracked files included), then trains with run() into runs/<name>.
 --resume continues a run that was interrupted, restarts one that never saved, and leaves a finished one alone.
+--branch-from <state_k.pt> starts a cool-down run from step k of another run (see branch_config).
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "runs"
 RESUME_EVERY = 2000  # steps between saves of latest.pt: at most ~15 minutes of training lost to a crash
 MIN_FREE_GB = 20  # a run writes ~8 GB, and one U-sep latest.pt takes 6.4 GB twice over while being replaced
+STATE_GB = 6.5  # one kept state_<k>.pt (U-sep: weights, optimizer, RNG)
 
 
 def _git(*args: str) -> str:
@@ -198,8 +200,8 @@ def data_meta(sets: dict[str, TrainingSet]) -> dict[str, dict[str, Any]]:
     return {
         e: {
             "split_fingerprint": s.fingerprint,
-            "state_stats": {"q01": s.state_stats.q01, "q99": s.state_stats.q99},
-            "action_stats": {"q01": s.action_stats.q01, "q99": s.action_stats.q99},
+            "state_stats": {"mean": s.state_stats.mean, "std": s.state_stats.std},
+            "action_stats": {"mean": s.action_stats.mean, "std": s.action_stats.std},
         }
         for e, s in sets.items()
     }
@@ -228,10 +230,17 @@ def save_checkpoint(save_dir: Path, step: int, cfg: TrainConfig, meta: Mapping[s
 
 
 def save_resume_point(
-    save_dir: Path, step: int, cfg: TrainConfig, meta: Mapping[str, Any], trainer: Trainer, progress: Mapping[str, Any]
+    save_dir: Path,
+    step: int,
+    cfg: TrainConfig,
+    meta: Mapping[str, Any],
+    trainer: Trainer,
+    progress: Mapping[str, Any],
+    name: str = "latest.pt",
 ) -> None:
     """latest.pt: also the optimizer, scheduler, RNG streams and the loop's own counters (up to 6.4 GB).
-    Deleted when the run finishes: 36 of them would fill the disk."""
+    Deleted when the run finishes: 36 of them would fill the disk. state_<k>.pt (cfg.branch_points) holds
+    the same and is kept: a cool-down branches off it."""
     streams = {**trainer.streams, "diag": trainer.diag_stream}
     state = {
         **_weights(step, cfg, meta, trainer),
@@ -240,7 +249,7 @@ def save_resume_point(
         "rng": {n: {"torch": s.torch.get_state(), "np": s.np.bit_generator.state} for n, s in streams.items()},
         "progress": dict(progress),
     }
-    _save(state, save_dir / "latest.pt")
+    _save(state, save_dir / name)
 
 
 def _same_run(ckpt: Mapping[str, Any], cfg: TrainConfig) -> None:
@@ -248,12 +257,46 @@ def _same_run(ckpt: Mapping[str, Any], cfg: TrainConfig) -> None:
         raise ValueError(f"{cfg.name}: the saved run has another config; give this one another name")
 
 
+# What a cool-down branch may change from the run it branches off; everything else must be equal.
+_BRANCH_FREE = ("name", "steps", "cooldown_steps", "checkpoints", "branch_points", "optim.warmup_frac")
+
+
+def _check_branch(parent: TrainConfig, step: int, cfg: TrainConfig) -> None:
+    def free(c: TrainConfig) -> dict[str, Any]:
+        d = c.model_dump(mode="json")
+        for f in _BRANCH_FREE:
+            *path, last = f.split(".")
+            sub = d
+            for p in path:
+                sub = sub[p]
+            sub.pop(last)
+        return d
+
+    bad = []
+    if free(parent) != free(cfg):
+        bad.append("a field other than steps, cool-down, saves and name")
+    if parent.cooldown_steps:
+        bad.append("the parent has its own cool-down")
+    if step != cfg.steps - cfg.cooldown_steps:
+        bad.append(f"the branch point {step} is not where the cool-down starts ({cfg.steps - cfg.cooldown_steps})")
+    if parent.warmup_steps != cfg.warmup_steps:
+        bad.append("the warmup")
+    if parent.routing == "expert_first" and parent.switch_step != cfg.switch_step:
+        bad.append("the expert-first switch step")
+    if bad:
+        raise ValueError(f"{cfg.name} cannot branch off {parent.name} at step {step}: {', '.join(bad)} differ")
+
+
 def load_resume_point(
-    path: Path, cfg: TrainConfig, meta: Mapping[str, Any], trainer: Trainer
+    path: Path, cfg: TrainConfig, meta: Mapping[str, Any], trainer: Trainer, *, branch: bool = False
 ) -> tuple[int, dict[str, Any]]:
-    """Restore trainer from latest.pt; returns the step to continue from and the loop's counters."""
+    """Restore trainer from latest.pt (or, with branch=True, from another run's state_<k>.pt); returns
+    the step to continue from and the loop's counters."""
     ckpt = torch.load(path, map_location="cpu", weights_only=False)
-    _same_run(ckpt, cfg)
+    if branch:
+        _check_branch(TrainConfig.model_validate(ckpt["config"]), int(ckpt["step"]), cfg)
+    else:
+        _same_run(ckpt, cfg)
     if ckpt["init_hashes"] != meta["init_hashes"]:
         raise ValueError(f"{path}: the model is initialised differently now")
     for e, d in ckpt["data"].items():
@@ -299,8 +342,10 @@ def _claim(save_dir: Path, cfg: TrainConfig, steps: int, resume: bool) -> tuple[
         (save_dir / "latest.pt").unlink(missing_ok=True)
         return lock, True
     free = shutil.disk_usage(save_dir).free / 1e9
-    if free < MIN_FREE_GB:
-        raise OSError(f"only {free:.0f} GB of disk free; a run needs {MIN_FREE_GB}")
+    to_write = [k for k in cfg.branch_points if not (save_dir / f"state_{k}.pt").exists()]
+    need = MIN_FREE_GB + STATE_GB * len(to_write)  # every state_<k>.pt is kept
+    if free < need:
+        raise OSError(f"only {free:.0f} GB of disk free; this run needs {need:.0f}")
     return lock, False
 
 
@@ -314,6 +359,7 @@ def run(
     dashboard: bool = False,
     resume: bool = False,
     resume_every: int = RESUME_EVERY,
+    branch_from: Path | None = None,
 ) -> dict[str, Any]:
     """Train cfg for cfg.steps (or max_steps, for smoke runs).
 
@@ -321,8 +367,11 @@ def run(
     losses, grad norms, clip frequency over the window and the H4 probe on its own batches.
     Records also go to save_dir/log.jsonl and, with dashboard=True, to Trackio.
     With resume=True, continues from save_dir/latest.pt, saved every resume_every steps; the sampler
-    position is reproduced by replaying the index batches.
+    position is reproduced by replaying the index batches. branch_from (another run's state_<k>.pt)
+    starts this run at step k with that run's full state, unless save_dir already holds a resume point.
     """
+    if branch_from is not None and save_dir is None:
+        raise ValueError("a branch needs a save_dir")
     steps = cfg.steps if max_steps is None else max_steps
     sink = log or (lambda rec: print(json.dumps(rec), flush=True))
     lock: TextIO | None = None
@@ -354,8 +403,10 @@ def run(
     clipped: dict[str, torch.Tensor] = {}
     window = start_step = 0
     if save_dir is not None:
-        if resume and (save_dir / "latest.pt").exists():
-            start_step, progress = load_resume_point(save_dir / "latest.pt", cfg, meta, trainer)
+        own = save_dir / "latest.pt"
+        source = own if resume and own.exists() else branch_from
+        if source is not None:
+            start_step, progress = load_resume_point(source, cfg, meta, trainer, branch=source != own)
             seen, window = progress["seen"], progress["window"]
             clipped = {k: v.to(device) for k, v in progress["clipped"].items()}
         _trim_log(save_dir / "log.jsonl", start_step)
@@ -428,6 +479,11 @@ def run(
                 emit({"step": step, **rec})
                 clipped, window = {}, 0
             k = step + 1
+            # state_<k>.pt before latest.pt: a resume from latest.pt@k starts after k and never writes it
+            if save_dir is not None and k in cfg.branch_points:
+                guard.check(dump_dir)
+                progress = {"seen": dict(seen), "window": window, "clipped": clipped}
+                save_resume_point(save_dir, k, cfg, meta, trainer, progress, name=f"state_{k}.pt")
             if save_dir is not None and k < steps and (k in cfg.checkpoints or k % resume_every == 0):
                 guard.check(dump_dir)  # never write a poisoned checkpoint
                 if k in cfg.checkpoints:
@@ -461,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pair", nargs="*", default=[], help="specialist configs this unified run is compared with")
     ap.add_argument("--resume", action="store_true", help="continue runs/<name> if it was interrupted")
     ap.add_argument("--runs", type=Path, default=RUNS, help="directory that holds the runs")
+    ap.add_argument("--branch-from", type=Path, help="another run's state_<k>.pt to start this cool-down run from")
     a = ap.parse_args(argv)
 
     cfg = TrainConfig.from_yaml(a.config)
@@ -489,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     if prov["dirty"] or prov["git_sha"] is None:
         print("refusing to train: commit first (dirty tree or no commit)", file=sys.stderr)
         return 2
-    run(cfg, save_dir=a.runs / cfg.name, dashboard=True, resume=a.resume)
+    run(cfg, save_dir=a.runs / cfg.name, dashboard=True, resume=a.resume, branch_from=a.branch_from)
     return 0
 
 

@@ -63,11 +63,13 @@ def run_job(cmd: Sequence[str], log: Path) -> bool:
     return False
 
 
-def train_job(cfg: TrainConfig, root: Path) -> bool:
+def train_job(cfg: TrainConfig, root: Path, branch_from: Path | None = None) -> bool:
     path = root / "runs" / "configs" / f"{cfg.name}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(cfg.model_dump_json(indent=1))  # JSON is YAML
     cmd = [sys.executable, "-m", "dualmorph.train", str(path), "--resume", "--runs", str(root / "runs")]
+    if branch_from is not None:
+        cmd += ["--branch-from", str(branch_from)]
     return run_job(cmd, root / "evals" / "logs" / f"{cfg.name}.train.log")
 
 

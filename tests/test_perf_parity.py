@@ -167,12 +167,12 @@ def test_open_loop_kv_reuse_matches_predict_chunk_exact():
     keys = ["t/ep0/0", "t/ep0/1", "t/ep0/2"]
     for steps in (10, 4):
         fast = open_loop_errors(pol, "aloha", b, keys, k=4, seed=0, steps=steps)
-        h, da = EMBODIMENTS["aloha"].horizon, EMBODIMENTS["aloha"].action_dim
+        h, da = EMBODIMENTS["aloha"].exec_horizon, EMBODIMENTS["aloha"].action_dim  # the executed actions
         mask = b.time_mask[:, :h, None].expand(-1, -1, da)
         ref_rows = []
         for j in range(4):
             a0 = openloop_noise(0, j, keys, H_MAX, da)
-            pred = pol.predict_chunk("aloha", b.prefix, b.state, a0, steps=steps)
+            pred = pol.predict_chunk("aloha", b.prefix, b.state, a0, steps=steps)[:, :h]
             sq = torch.where(mask, (pred.float() - b.actions[:, :h].float()) ** 2, 0.0)
             ref_rows.append(sq.sum((1, 2)) / mask.sum((1, 2)).clamp(min=1))
         torch.testing.assert_close(fast, torch.stack(ref_rows), atol=1e-6, rtol=1e-6)
@@ -181,14 +181,14 @@ def test_open_loop_kv_reuse_matches_predict_chunk_exact():
 def test_compiled_eval_policy_matches_predict_chunk_and_batched():
     """Lever 07a & 16b: CompiledDualMorphPolicy matches Policy.predict_chunk for single & batched obs."""
     from dualmorph.config import EMBODIMENTS, H_MAX
-    from dualmorph.data.normalize import QuantileStats, decode, encode
+    from dualmorph.data.normalize import NormStats, decode, encode
     from dualmorph.eval.policy import CompiledDualMorphPolicy, Obs
     from dualmorph.rng import make_stream
     from tests._tiny import D_VLM, IMG_TOKENS
 
     pol = tiny_policy("specialist", ("franka",), seed=0)
-    s_stats = QuantileStats(q01=np.zeros(8, np.float32), q99=np.ones(8, np.float32))
-    a_stats = QuantileStats(q01=-np.ones(7, np.float32), q99=np.ones(7, np.float32))
+    s_stats = NormStats(mean=np.full(8, 0.5, np.float32), std=np.full(8, 0.5, np.float32))
+    a_stats = NormStats(mean=np.zeros(7, np.float32), std=np.ones(7, np.float32))
     tok = _FakeTokenizer()
 
     def fake_vision(imgs: np.ndarray) -> torch.Tensor:
@@ -230,7 +230,8 @@ def test_compiled_eval_policy_matches_predict_chunk_and_batched():
             ids, tmask = wrapped._tokenize([o.instruction])
             pref = PrefixInputs(feats, torch.ones((1, 2), dtype=torch.bool), ids, tmask)
             st = torch.from_numpy(encode(o.state, s_stats)[None].astype(np.float32))
-            ref = decode(pol.predict_chunk("franka", pref, st, a0, steps=steps)[0].numpy(), a_stats)
+            x = EMBODIMENTS["franka"].exec_horizon
+            ref = decode(pol.predict_chunk("franka", pref, st, a0, steps=steps)[0, :x].numpy(), a_stats)
             np.testing.assert_allclose(single, ref, atol=1e-5, rtol=1e-5)
 
 

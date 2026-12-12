@@ -13,7 +13,7 @@ from dualmorph.config import EMBODIMENTS, H_MAX
 from dualmorph.data.chunks import make_chunk
 from dualmorph.data.episodes import Episode
 from dualmorph.data.features import FeatureCache
-from dualmorph.data.normalize import QuantileStats, encode
+from dualmorph.data.normalize import NormStats, encode
 
 V_MAX = max(e.n_views for e in EMBODIMENTS.values())  # view slots per sample; unused slots are masked
 
@@ -27,8 +27,8 @@ def phrasing(ep: Episode, t: int) -> str:
 def frame_batch(
     embodiment: str,
     frames: Sequence[tuple[Episode, int]],
-    state_stats: QuantileStats,
-    action_stats: QuantileStats,
+    state_stats: NormStats,
+    action_stats: NormStats,
     features: FeatureCache | None = None,
     *,
     compact_views: bool = False,
@@ -36,7 +36,7 @@ def frame_batch(
     state, actions, time_mask, instruction = [], [], [], []
     for ep, t in frames:
         chunk, mask = make_chunk(ep.actions, t, embodiment)
-        # normalize first, then zero the padding: encode(0) is not 0
+        # normalize first, then zero the padding (steps past this embodiment's horizon): encode(0) is not 0
         actions.append(np.where(mask[:, None], encode(chunk, action_stats), 0.0))
         state.append(encode(ep.state[t], state_stats))
         time_mask.append(mask)
