@@ -1,0 +1,282 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+
+\input{generated/numbers.tex}
+\makeatletter\let\inputrows\@@input\makeatother
+\newcommand{\Tvlm}{T_{\mathrm{VLM}}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{Do Two Bodies Fight Inside One Brain?\\[2pt]
+\large A Pre-Registered Test of Cross-Embodiment Interference from Coupled VLA Training}
+\author{Achal Jhawar\\Independent researcher}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Many vision-language-action (VLA) models attach a flow-matching action expert to the key-value cache of a pretrained vision-language model (VLM). Recent work shows that letting the expert's loss train the VLM (``coupling'') helps a single robot, while a widely used alternative blocks these gradients, citing ``presumably gradient interference''. Neither has measured what happens when two different robots send gradients into the same VLM. We isolate that effect. Each robot gets its own action expert, so the only shared trainable module is the VLM, and each two-robot model is paired, seed by seed, with two single-robot specialists that share its initialization and data order. With SmolVLM2-500M, a 7-D single-arm Franka (LIBERO) and a 14-D bimanual ALOHA (RoboTwin~2.0), five seed pairs and a pre-registered analysis, sharing the VLM changes success by \FrankaMean{} points on Franka (95\% CI [\FrankaLow, \FrankaHigh]) and \AlohaMean{} on ALOHA ([\AlohaLow, \AlohaHigh]). Neither change is significant after Holm correction, and both pass a non-inferiority test at the pre-registered 5-point margin: the one-sided lower bound of the ALOHA cost is \AlohaLB{} points. The body with the smaller share of the VLM gradient (ALOHA) was predicted in advance to be the one that loses, and it was. A debiased gradient-alignment measure shows why the cost is small: the two robots' VLM gradients are orthogonal at every one of the 16 layers that feed the expert (mean cosine \RhoMean, $p=\RhoP$), while two mini-batches from the same robot stay aligned. At this scale, coupling a shared VLM across two very different bodies is safe. Training was capped at a pre-registered step budget while success was still rising, and we report a longer exploratory run.
+\end{abstract}
+
+\section{Introduction}
+
+A common recipe for VLAs pairs a pretrained VLM with a smaller action expert that reads the VLM's per-layer keys and values and generates continuous action chunks by flow matching~\citep{black2024pi0,pi2025pi05,shukor2025smolvla,nvidia2025gr00t}. The architecture is a Mixture of Transformers~\citep{liang2024mot}: two sets of weights communicate only through attention. It leaves open a training decision: should the expert's loss also update the VLM?
+
+Two lines of work answer differently. Knowledge Insulation~\citep{driess2025knowledge} stops the expert's gradient at the VLM and trains the VLM with discrete action tokens instead. It attributes the harm of the ungated gradient to ``presumably gradient interference'' but does not measure it. \citet{hancock2026should} vary routing and action-token supervision factorially and find that coupling helps, in driving and in manipulation; their manipulation results come from one embodiment (Franka) and one training seed per condition, and they list ``more embodiments'' as future work.
+
+Cross-embodiment training makes the question sharper. A VLA trained on several robots sends every robot's gradient into the same VLM. A 7-D end-effector-controlled single arm and a 14-D joint-controlled bimanual robot may want different things from the shared features. If their gradients conflict inside the VLM, coupling could help each robot alone and still hurt a multi-robot model, and that would be a reason to insulate.
+
+We ask: \emph{when one VLM serves two robot bodies, does training it with both action experts' gradients create interference between the bodies inside the VLM?} Our design isolates the VLM (Figure~\ref{fig:design}). Each robot has its own expert, so any interference must come from the shared VLM rather than from a shared action head, the place where prior cross-embodiment work has looked~\citep{li2026dypes}. Each two-robot model is compared with single-robot specialists that have the same expert initialization and the same data order, seed by seed. Within a pair, the only difference is whether the VLM also receives the other robot's gradient. The hypotheses, tests, equivalence margin and seed count were committed to version control before the main experiment ran.
+
+\paragraph{Contributions.}
+\begin{itemize}
+\item An isolated measurement of VLM-level cross-embodiment interference under coupled training, with seed-paired specialists and five seed pairs (Section~\ref{sec:method}).
+\item A pre-registered result: no detectable interference on either robot, and non-inferiority at a 5-point margin on both. The predicted loser (ALOHA) was the observed loser, by \AlohaMean{} points (Section~\ref{sec:h1}).
+\item A mechanism check: a debiased cross-body gradient cosine, pooled within seeds before any ratio is taken, is indistinguishable from zero at the network level and at every layer (Section~\ref{sec:h4}).
+\item Code, configuration and the dated pre-registration, which run the whole matrix unattended on one desktop GPU.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners=2pt, minimum height=0.75cm, align=center, inner sep=3pt},
+  vlm/.style={box, fill=black!6, minimum width=2.6cm},
+  fr/.style={box, draw=blue!60!black, fill=blue!7, minimum width=1.25cm},
+  al/.style={box, draw=orange!80!black, fill=orange!10, minimum width=1.25cm},
+  arr/.style={-{Stealth[length=4pt]}, thick},
+  grad/.style={{Stealth[length=4pt]}-, thick, densely dashed}
+]
+% specialists
+\node[vlm] (v1) at (0,0) {VLM (copy 1)};
+\node[fr, above=0.5cm of v1] (e1) {Franka\\expert};
+\draw[arr] (v1) -- node[right, font=\scriptsize]{KV} (e1);
+\node[above=0.15cm of e1, font=\footnotesize] {$S_F$: Franka specialist};
+
+\node[vlm] (v2) at (3.6,0) {VLM (copy 2)};
+\node[al, above=0.5cm of v2] (e2) {ALOHA\\expert};
+\draw[arr] (v2) -- node[right, font=\scriptsize]{KV} (e2);
+\node[above=0.15cm of e2, font=\footnotesize] {$S_A$: ALOHA specialist};
+
+% unified
+\node[vlm, minimum width=3.4cm] (v3) at (9.0,0) {one shared VLM};
+\node[fr, above left=0.5cm and -1.3cm of v3] (e3) {Franka\\expert};
+\node[al, above right=0.5cm and -1.3cm of v3] (e4) {ALOHA\\expert};
+\draw[arr] (v3.north -| e3) -- (e3);
+\draw[arr] (v3.north -| e4) -- (e4);
+\node[font=\footnotesize, anchor=south] at ($(e3.north)!0.5!(e4.north)+(0,0.15)$) {U-sep: shared VLM, separate experts};
+\node[below=0.25cm of v3, font=\scriptsize, align=center] {receives both experts' gradients\\(the only difference from $S_F$, $S_A$)};
+\draw[densely dotted, black!40] (5.55,-1.0) -- (5.55,2.3);
+\node[font=\scriptsize, align=center, anchor=north] at ($(v1.south)!0.5!(v2.south)+(0,-0.25)$) {same expert inits and data order as U-sep,\\seed by seed};
+\end{tikzpicture}
+\caption{The design. Every model couples the VLM to its expert(s): the flow-matching loss trains both. In the two-robot model (U-sep), each robot keeps its own expert, soft prompts and state/action projections, so only the VLM is shared. For each seed $k$, U-sep's Franka expert starts from the same weights and sees the same Franka batches as specialist $S_F$, and likewise for ALOHA. The paired difference $\Tvlm = \mathrm{SR}(\text{U-sep}) - \mathrm{SR}(S_e)$ therefore measures what the other robot's gradient does to robot $e$ through the VLM.}
+\label{fig:design}
+\end{figure}
+
+\section{Related work}
+
+\paragraph{Gradient routing in VLAs.} $\pi_0$~\citep{black2024pi0} and SmolVLA~\citep{shukor2025smolvla} train or freeze the VLM under the expert's loss; Knowledge Insulation~\citep{driess2025knowledge} and $\pi_{0.5}$~\citep{pi2025pi05} block the expert's gradient and supervise the VLM with FAST action tokens. \citet{hancock2026should} show that the value of insulation depends on action-token supervision and the training schedule. X-VLA~\citep{zheng2025xvla} lowers the VLM's learning rate; APT~\citep{xu2026apt} pretrains the expert first; DAGR-WAM~\citep{sanchez2026dagr} delays the release of action gradients into a world-model backbone; AEGIS~\citep{singh2026aegis} measures layer-wise conflict between the flow-matching loss and VQA preservation for a single robot. None of these measures conflict between two embodiments inside the backbone.
+
+\paragraph{Cross-embodiment policies.} Open X-Embodiment~\citep{oxe2024}, Octo~\citep{octo2024}, CrossFormer~\citep{doshi2024crossformer}, HPT~\citep{wang2024hpt} and GR00T~N1~\citep{nvidia2025gr00t} train one policy on many robots, usually with per-embodiment tokenizers or heads. DyPES-VLA~\citep{li2026dypes} trains one checkpoint on LIBERO, RoboTwin~2.0 and GR1, as we do, and finds that a mixture-of-experts head beats a shared head by 1--2 points; its routing variable is in the head, not the backbone. ZETA~\citep{yan2026zeta} studies which factors drive zero-shot transfer across embodiments.
+
+\paragraph{Gradient conflict in multi-task learning.} PCGrad~\citep{yu2020pcgrad}, GradNorm~\citep{chen2018gradnorm} and CAGrad~\citep{liu2021cagrad} measure and correct conflicting task gradients. We borrow the measurement, debiased against mini-batch noise, and apply it to a new axis: embodiment against embodiment, inside a coupled VLM.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Model}
+The backbone is SmolVLM2-500M~\citep{marafioti2025smolvlm}. Its SigLIP vision encoder~\citep{zhai2023siglip} is frozen in every condition and its projected image features are cached (64 tokens per view), so all claims concern the language-model layers. The action expert is a 16-layer transformer of width 720 (15 query heads and 5 key-value heads of dimension 64, SwiGLU MLP of width 2048), about 100M parameters, trained from scratch. Expert layer $l$ attends jointly over VLM layer $l$'s keys and values and its own, as in $\pi_0$; it reads the first 16 of the VLM's 32 text layers, as in SmolVLA. Images and the instruction attend bidirectionally and never see the expert.
+
+All embodiment conditioning is on the expert side: 16 per-embodiment soft-prompt tokens, per-embodiment state encoders, and action input and output projections in each robot's native dimensions (Franka: 8-D state, 7-D end-effector delta and gripper; ALOHA: 14-D joint state and 14-D joint targets). The VLM sees only images and the instruction. Actions are predicted by flow matching~\citep{lipman2023flow} as 3-second chunks (60 steps at 20\,Hz for Franka, 50 at 16.7\,Hz for ALOHA), of which the first 0.8\,s is executed before replanning; chunks are padded to 60 steps with masks on both the loss and attention. Inference uses 10 Euler steps.
+
+\subsection{Conditions and the estimand}
+Three models are trained per seed $k$, all coupled: a Franka specialist $S_F$, an ALOHA specialist $S_A$, and U-sep, which shares only the VLM (Figure~\ref{fig:design}). U-sep's batches contain exactly 32 Franka and 32 ALOHA samples; each specialist's contain 32 of its own. U-sep's loss is the sum of the two per-embodiment batch means, so every embodiment-specific parameter receives a gradient of the same scale as in its specialist, and gradients are clipped per parameter group. For seed $k$, U-sep's Franka expert has the same initialization and Franka data stream as $S_F$'s, and likewise for ALOHA; the pretrained VLM is the same everywhere. The primary estimand is
+\[
+\Tvlm(e) \;=\; \frac{1}{n}\sum_{k=1}^{n}\Big[\mathrm{SR}_k(\text{U-sep}, e) - \mathrm{SR}_k(S_e, e)\Big],
+\]
+the success-rate change on embodiment $e$ caused by sharing the VLM with the other embodiment. A negative $\Tvlm$ is interference.
+
+Two further routings were defined in advance: an expert-first schedule that keeps the VLM frozen for the first 20\% of training, to test whether delaying the gradient mitigates interference (H2), and a frozen VLM. H2 was gated on H1 finding interference and so was not run (Section~\ref{sec:h1}); the frozen and shared-expert blocks were dropped by a pre-registered budget rule once the pilot set the step budget above 15k.
+
+\subsection{Pre-registered hypotheses and tests}
+\label{sec:prereg}
+The hypotheses and tests were fixed in the project's specification before any training and amended only before the matrix ran; the step budget $N$ and the predicted loser $e^*$ came from a pilot and were committed (commit \texttt{e3d6b84}, 13 December 2026, 02:14 AEDT) before the first matrix run started at 03:37.
+
+\paragraph{H1, interference.} For each embodiment, a two-sided paired $t$-test of $\Tvlm(e)=0$ over seed pairs, with Holm correction~\citep{holm1979} across the two embodiments at $\alpha=0.05$. H1 holds if either embodiment shows a significant negative effect.
+
+\paragraph{Safety (non-inferiority).} ``Coupling is safe'' requires, for both embodiments, that the one-sided 97.2\% lower confidence bound of $\Tvlm(e)$ lies above $-\Delta$ with a fixed margin $\Delta = \Margin$ points (an intersection-union test in the style of~\citep{schuirmann1987tost}). The level 97.2\% (one-sided $\alpha=0.028$) accounts for a pre-registered second look with five more seeds, to be taken only if the first look was inconclusive; simulation over noise levels and correlations kept each false conclusion below 5\% across both looks. The first look was conclusive, so the second was not taken.
+
+\paragraph{H1-dir, which body loses.} The embodiment with the smaller share of the VLM gradient norm in the pilot is predicted to have the more negative $\Tvlm$. The pilot gave ALOHA a share of \PilotShareAloha, so $e^*=$ ALOHA.
+
+\paragraph{H4, mechanism.} Every 200 steps, on dedicated diagnostic mini-batches drawn from a separate data stream and random generator (so probing never changes the seed-paired training streams), we log three inner products of VLM gradients per layer $l$: $\langle g_F, g_A\rangle$, $\langle g_F^{1}, g_F^{2}\rangle$ and $\langle g_A^{1}, g_A^{2}\rangle$, where superscripts index two independent mini-batches of one embodiment. Inner products of independent batches are unbiased for the inner products of the expected gradients, so the noise in each batch does not inflate them. Within each seed, after the learning-rate warmup, we average over logged steps and sum over layers before forming any ratio:
+\[
+\hat\rho_k = \frac{\sum_l \overline{\langle g_F, g_A\rangle}_{kl}}{\sqrt{\sum_l \overline{\langle g_F^{1}, g_F^{2}\rangle}_{kl}\;\sum_l \overline{\langle g_A^{1}, g_A^{2}\rangle}_{kl}}}.
+\]
+$\hat\rho_k$ estimates the cosine between the two bodies' expected VLM gradients. Conflict means $\hat\rho<0$, tested one-sided across seeds at $\alpha=0.05$; a contrast between the upper and lower eight layers is tested only if that test rejects. Per-layer values are descriptive.
+
+\section{Experimental setup}
+\label{sec:setup}
+
+\paragraph{Data.} Franka: all four LIBERO suites~\citep{liu2023libero} (1{,}693 episodes, 40 tasks, 273k frames; two cameras). ALOHA: 16 RoboTwin~2.0 tasks~\citep{chen2025robotwin2} with 50 clean demonstrations each (179{,}883 frames; head and two wrist cameras). The 16 tasks were fixed before training by a rule: those whose published single-task $\pi_0$ success is closest to 60\%, after dropping tasks whose scripted expert or demonstration replay failed on our aarch64 simulator (one task was replaced this way). Five percent of episodes per task are held out for open-loop metrics.
+
+\paragraph{Evaluation.} Closed-loop success is measured on LIBERO-Goal and LIBERO-10 (20 tasks $\times$ 30 fixed initial states $=$ 600 episodes) and on RoboTwin (30 fixed, expert-solvable seeds per task). Five RoboTwin tasks that a 60-step, essentially untrained policy passes at least half the time (contact-triggered tasks such as pressing a bell) were excluded from the main ALOHA score before training, leaving 11 tasks and 330 episodes. Every condition sees the same initial states. RoboTwin is rendered with OptiX denoising at 16 samples per pixel, checked against the dataset frames; a pre-registered check for an interaction between the remaining render gap and the condition is reported in Section~\ref{sec:secondary}. As a harness check, the public SmolVLA RoboTwin checkpoint scores 192/330 (58\%) through our ALOHA evaluator, and the public SmolVLA LIBERO checkpoint scores 85/100 on LIBERO-Spatial at our rendering resolution.
+
+\paragraph{Training.} AdamW with fp32 master weights and moments, learning rate $10^{-5}$ for the VLM and $10^{-4}$ for the experts, no weight decay, gradient norm clipped at 1 per parameter group, 1{,}500 warmup steps, a constant rate, then a linear cool-down to zero over the last $0.1N$ steps. With $N = \Steps$ steps, each run lasts \TotalSteps{} steps. Every run and every evaluation ran on one NVIDIA DGX Spark (GB10); the 15-run matrix, evaluations included, took about 40 hours.
+
+\paragraph{Pilot and step budget.} A separate pilot (seed 99, unused elsewhere) trained U-sep for 30k steps at a constant rate and branched a cool-down off each checkpoint (Figure~\ref{fig:pilot}). The pre-registered rule chooses the smallest checkpoint whose success lies within the 30k checkpoint's interval on both bodies, provided success changes by less than 3 points from 20k to 30k; otherwise it caps $N$ at 20k and requires the write-up to call the runs horizon-limited. From 20k to 30k, success rose from \PilotFrankaTwenty\% to \PilotFrankaThirty\% on Franka and from \PilotAlohaTwenty\% to \PilotAlohaThirty\% on ALOHA, so $N$ was capped at 20k. All matrix results are therefore horizon-limited. A 4-step Euler sampler, which would have sped up evaluation, failed its pre-registered parity test and was not used.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/pilot.pdf}
+\caption{Pilot (U-sep, seed 99). (a) Held-out open-loop action error at each constant-rate checkpoint, relative to the 5k checkpoint. (b) Closed-loop success of the cool-down branches of the 20k and 30k checkpoints; the vertical bar is the 30k interval used by the stopping rule. Success was still rising, so the step budget was capped at 20k as pre-registered.}
+\label{fig:pilot}
+\end{figure}
+
+\section{Results}
+\label{sec:results}
+
+\subsection{H1: no interference, and non-inferiority on both bodies}
+\label{sec:h1}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Closed-loop success (\%) of each seed pair at \TotalSteps{} steps. Franka: LIBERO-Goal and LIBERO-10, 600 episodes. ALOHA: 11 RoboTwin tasks, 330 episodes. $\Delta$ is U-sep minus the specialist ($\Tvlm$ for that seed).}
+\label{tab:main}
+\begin{tabular}{l rrr rrr}
+\toprule
+& \multicolumn{3}{c}{Franka} & \multicolumn{3}{c}{ALOHA} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Seed & $S_F$ & U-sep & $\Delta$ & $S_A$ & U-sep & $\Delta$ \\
+\midrule
+\inputrows generated/table_main.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.66\linewidth]{figures/h1.pdf}
+\caption{The effect of sharing the VLM, per robot. Faint dots: the five seed pairs. Large dot and bar: mean and 95\% confidence interval. Black tick: the one-sided 97.2\% lower bound used by the non-inferiority test. Both bounds lie well inside the pre-registered $-\Margin$-point margin (dashed).}
+\label{fig:h1}
+\end{figure}
+
+Table~\ref{tab:main} and Figure~\ref{fig:h1} give the result. On Franka, sharing the VLM changed success by \FrankaMean{} points (95\% CI [\FrankaLow, \FrankaHigh], $p=\FrankaP$, Holm-adjusted $p=\FrankaPHolm$); on ALOHA by \AlohaMean{} points ([\AlohaLow, \AlohaHigh], $p=\AlohaP$, adjusted $p=\AlohaPHolm$). Neither is significant, so H1 is not supported. Both one-sided lower bounds, \FrankaLB{} for Franka and \AlohaLB{} for ALOHA, clear $-\Margin$, so the pre-registered safety criterion holds.
+
+The direction of the small ALOHA cost matches the pre-registered prediction: the body with the smaller share of the VLM gradient (\ShareAloha{} on average across the matrix's U-sep runs) is the one whose $\Tvlm$ is more negative. Four of five ALOHA seed pairs are at or below zero, against one of five Franka pairs.
+
+The seed-to-seed spread of the paired differences was smaller than the 3 points assumed when the study was planned: \FrankaSD{} points on Franka and \AlohaSD{} on ALOHA. At these spreads, a Holm-corrected test with five pairs detects a loss of \FrankaMDE{} points on Franka and \AlohaMDE{} on ALOHA with 80\% power, so the study had good power against losses well below the 5-point margin. In relative terms the margin is generous for ALOHA, whose specialists score \AlohaSpec\% on average: the lower bound corresponds to a relative loss of at most about \AlohaLBRel\%.
+
+\subsection{H4: the two bodies' gradients are orthogonal in the VLM}
+\label{sec:h4}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/h4.pdf}
+\caption{Gradient alignment inside the shared VLM (U-sep, five seeds). (a) Debiased cosine $\hat\rho_l$ between the Franka and ALOHA gradients at each of the 16 layers that feed the expert, from sums pooled over training after warmup; it is near zero at every layer. (b) Raw cosine between two independent mini-batch gradients, averaged within 2k-step windows: two Franka batches, two ALOHA batches, and one of each (mean $\pm$ s.d. over seeds). Batches of the same body stay aligned throughout; batches of different bodies are orthogonal from the start.}
+\label{fig:h4}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+\caption{Mechanism statistics per seed (U-sep): ALOHA's share of the VLM gradient norm, the network-level debiased cross-body cosine $\hat\rho$, and the pre-registered upper-minus-lower layer contrast (descriptive, since its gate did not open).}
+\label{tab:h4}
+\begin{tabular}{l rrr}
+\toprule
+Seed & ALOHA grad.\ share & $\hat\rho$ & $\hat\rho^{\,\mathrm{up}}-\hat\rho^{\,\mathrm{low}}$ \\
+\midrule
+\inputrows generated/table_h4.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+The network-level cosine between the two bodies' expected VLM gradients is \RhoMean{} (95\% CI [\RhoLow, \RhoHigh]; one-sided $p=\RhoP$; sign test $p=\RhoSignP$), and no seed lies outside [\RhoMin, \RhoMax] (Table~\ref{tab:h4}). The pre-registered conflict test does not reject, so the gated layer contrast is not tested; it is \LayerContrastMean{} on average. Per layer (Figure~\ref{fig:h4}a), one layer, layer 11, is negative in all five seeds (mean $-0.043$). With 16 layers, the chance that at least one shows the same sign in five seeds when every true value is zero is about 64\%, so we read this as noise; it is the place to look first in a larger study.
+
+Zero cross-body cosine is not an artifact of noisy gradients. Two independent mini-batches from the same body keep a positive raw cosine through training, \RawFranka{} for Franka and \RawAloha{} for ALOHA after the first 2k steps, while one batch from each body has a raw cosine of \RawCross{} (Figure~\ref{fig:h4}b). The VLM does receive a consistent signal from each body; the two signals point in unrelated directions. Orthogonal updates neither help nor harm each other to first order, which matches the small $\Tvlm$ on both bodies.
+
+\subsection{Secondary measures}
+\label{sec:secondary}
+
+\paragraph{Open-loop error.} On held-out frames, paired differences in action error between U-sep and the specialists are negligible: \OLFrankaDiff{} on Franka ($p=\OLFrankaP$) and \OLAlohaDiff{} on ALOHA ($p=\OLAlohaP$), against specialist errors of about 0.44 and 0.014.
+
+\paragraph{Render gap.} For each ALOHA checkpoint we computed open-loop error twice, on dataset frames and on frames re-rendered by our simulator, and tested whether the difference (the render-gap penalty) differs between U-sep and $S_A$. It does not ($p=\RenderGapP$), so the ALOHA result carries no render-gap caveat under the pre-registered rule.
+
+\paragraph{Per task.} Figure~\ref{fig:tasks} breaks the effect down by task, pooling the five seeds (150 episodes per task and condition). On Franka the gain is spread over most tasks. On ALOHA, most tasks are within a few points of zero; the cost is concentrated on three tasks (move\_can\_pot, place\_burger\_fries and handover\_block). With 150 episodes per cell these differences are descriptive; Appendix~\ref{app:tasks} lists the counts.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/tasks.pdf}
+\caption{Per-task effect of sharing the VLM, pooled over five seeds (U-sep minus specialist, in points; 150 episodes per task and condition). Descriptive.}
+\label{fig:tasks}
+\end{figure}
+
+\subsection{Longer training (exploratory)}
+\label{sec:budget}
+Because the matrix is horizon-limited, we repeated the coupled block at 30k steps (33k with cool-down) for three seed pairs. This run was decided after the main result and is not pre-registered; with three pairs it is descriptive.
+\todo{fill in from budget30k.json when the block finishes (about 16 Dec, 05:00 IST): per-seed table, mean $\Tvlm$ per body, $\hat\rho$.}
+
+\section{Discussion}
+
+\paragraph{Why so little interference?} The two bodies share almost nothing at the VLM's input: different scenes, cameras and instructions. Their gradients enter through keys and values computed from disjoint inputs, so near-orthogonality is plausible, and Figure~\ref{fig:h4}b shows it from the first logged window. A 500M-parameter VLM also has room for two orthogonal updates. The small, consistent ALOHA cost has a candidate explanation that does not require conflict. Adam scales each parameter's step by a running estimate of its gradient's magnitude; in U-sep that estimate includes Franka's larger gradient, so ALOHA's share of each VLM update is smaller than in its specialist. This would make the body with the smaller gradient share adapt the VLM less, which is exactly the H1-dir prediction. We did not test this explanation.
+
+\paragraph{What this means for practice.} At this scale, a cross-embodiment VLA can couple its VLM to all robots' experts without measurable interference inside the VLM, consistent with \citet{hancock2026should}'s single-robot recommendation. Losses seen in multi-robot VLAs are more likely to come from shared heads~\citep{li2026dypes}, data imbalance or capacity limits elsewhere than from gradient conflict in the backbone.
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item \emph{Horizon-limited.} Success was still rising at the step budget. Section~\ref{sec:budget} reports a longer run, but the confirmatory result is at 20k steps.
+\item \emph{Low absolute ALOHA success.} Our ALOHA specialists reach about \AlohaSpec\%, while the public SmolVLA RoboTwin checkpoint, trained far longer, reaches 58\% through the same evaluator. A floor effect could hide interference that appears only at higher performance; the 5-point margin is about 30\% of ALOHA's level.
+\item \emph{One scale and one pair.} One VLM size (500M), one pair of robots, a frozen vision encoder and no vision-language co-training. Interference may appear with more embodiments, larger data, or bodies whose observations overlap more.
+\item \emph{Not measured.} VLM capability retention, the frozen-VLM and shared-expert conditions, and the expert-first mitigation, which was gated off by the null result.
+\item \emph{Simulation only.}
+\end{itemize}
+
+\section{Conclusion}
+When one VLM serves a 7-D single arm and a 14-D bimanual robot through separate action experts, training it with both experts' gradients does not create measurable interference. Sharing helped the single arm by about 2.5 points and cost the bimanual robot about 1 point, with a lower bound of \AlohaLB{} against a pre-registered margin of $-\Margin$. The robot with the smaller gradient share was predicted to lose and did. Inside the VLM, the two robots' gradients are orthogonal at every layer, while each robot's own gradients stay aligned. Code, configuration and the dated pre-registration are at \url{https://github.com/achaljhawar/dualmorph-vla}.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\section{Per-task results}
+\label{app:tasks}
+
+\begin{table}[h]
+\centering
+\scriptsize
+\caption{Successes per task, summed over five seeds (150 episodes per cell), and the difference in points.}
+\begin{tabular}{l rrr}
+\toprule
+Task & Specialist & U-sep & $\Delta$ \\
+\midrule
+\inputrows generated/table_tasks.tex 
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Pre-registration timeline}
+\begin{itemize}
+\item 8--11 December 2026: specification with hypotheses H1, H1-dir, H2 and H4, tests, margin, seed count, task-selection rule, evaluation budget, chance-task exclusion and second-look rule, committed before any training.
+\item 12 December 2026, 18:30 AEDT (commit \texttt{c2168c0}): recipe amendment after a first pilot underfit its own demonstrations (camera near plane, normalization, input-projection scale, 3-second plans, cool-down), applied to every condition before any matrix run.
+\item 13 December 2026, 02:14 AEDT (commit \texttt{e3d6b84}): plan committed from the pilot ($N=20$k, horizon-limited, 10 Euler steps, $e^*=$ ALOHA, seeds 0--4).
+\item 13 December 2026, 03:37 AEDT: first matrix run starts. 14 December 2026, 19:53 AEDT: analysis complete.
+\item 14 December 2026, 21:20 AEDT: exploratory 30k block started, after the main result.
+\end{itemize}
+
+\section{Statistical details}
+Paired differences are per-seed success rates (episodes pooled within a checkpoint); confidence intervals are exact $t$ intervals with $n-1=4$ degrees of freedom. The minimum detectable effect is the true mean loss that a two-sided test at the Holm-adjusted level $\alpha/2$ detects with 80\% power at the realized standard deviation, computed by averaging the test's rejection probability over the sampling distribution of the standard deviation. The H4 statistic is gated on positive pooled within-body denominators; all five seeds passed.
+
+\end{document}
