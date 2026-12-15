@@ -28,7 +28,7 @@
 \maketitle
 
 \begin{abstract}
-Many vision-language-action (VLA) models attach a flow-matching action expert to the key-value cache of a pretrained vision-language model (VLM). Recent work shows that letting the expert's loss train the VLM (``coupling'') helps a single robot, while a widely used alternative blocks these gradients, citing ``presumably gradient interference''. Neither has measured what happens when two different robots send gradients into the same VLM. We isolate that effect. Each robot gets its own action expert, so the only shared trainable module is the VLM, and each two-robot model is paired, seed by seed, with two single-robot specialists that share its initialization and data order. With SmolVLM2-500M, a 7-D single-arm Franka (LIBERO) and a 14-D bimanual ALOHA (RoboTwin~2.0), five seed pairs and a pre-registered analysis, sharing the VLM changes success by \FrankaMean{} points on Franka (95\% CI [\FrankaLow, \FrankaHigh]) and \AlohaMean{} on ALOHA ([\AlohaLow, \AlohaHigh]). Neither change is significant after Holm correction, and both pass a non-inferiority test at the pre-registered 5-point margin: the one-sided lower bound of the ALOHA cost is \AlohaLB{} points. The body with the smaller share of the VLM gradient (ALOHA) was predicted in advance to be the one that loses, and it was. A debiased gradient-alignment measure shows why the cost is small: the two robots' VLM gradients are orthogonal at every one of the 16 layers that feed the expert (mean cosine \RhoMean, $p=\RhoP$), while two mini-batches from the same robot stay aligned. At this scale, coupling a shared VLM across two very different bodies is safe. Training was capped at a pre-registered step budget while success was still rising, and we report a longer exploratory run.
+Many vision-language-action (VLA) models attach a flow-matching action expert to the key-value cache of a pretrained vision-language model (VLM). Recent work shows that letting the expert's loss train the VLM (``coupling'') helps a single robot, while a widely used alternative blocks these gradients, citing ``presumably gradient interference''. Neither has measured what happens when two different robots send gradients into the same VLM. We isolate that effect. Each robot gets its own action expert, so the only shared trainable module is the VLM, and each two-robot model is paired, seed by seed, with two single-robot specialists that share its initialization and data order. With SmolVLM2-500M, a 7-D single-arm Franka (LIBERO) and a 14-D bimanual ALOHA (RoboTwin~2.0), five seed pairs and a pre-registered analysis, sharing the VLM changes success by \FrankaMean{} points on Franka (95\% CI [\FrankaLow, \FrankaHigh]) and \AlohaMean{} on ALOHA ([\AlohaLow, \AlohaHigh]). Neither change is significant after Holm correction, and both pass a non-inferiority test at the pre-registered 5-point margin: the one-sided lower bound of the ALOHA cost is \AlohaLB{} points. The body with the smaller share of the VLM gradient (ALOHA) was predicted in advance to be the one that loses, and it was. A debiased gradient-alignment measure shows why the cost is small: the two robots' VLM gradients are orthogonal at every one of the 16 layers that feed the expert (mean cosine \RhoMean, $p=\RhoP$), while two mini-batches from the same robot stay aligned. At this scale, coupling a shared VLM across two very different bodies is safe. Training was capped at a pre-registered step budget while success was still rising, and a longer exploratory run (30k steps, three seed pairs) shows the same picture: both effects shrink toward zero and the gradients stay orthogonal.
 \end{abstract}
 
 \section{Introduction}
@@ -227,7 +227,23 @@ Zero cross-body cosine is not an artifact of noisy gradients. Two independent mi
 \subsection{Longer training (exploratory)}
 \label{sec:budget}
 Because the matrix is horizon-limited, we repeated the coupled block at 30k steps (33k with cool-down) for three seed pairs. This run was decided after the main result and is not pre-registered; with three pairs it is descriptive.
-\todo{fill in from budget30k.json when the block finishes (about 16 Dec, 05:00 IST): per-seed table, mean $\Tvlm$ per body, $\hat\rho$.}
+Table~\ref{tab:budget} gives the result. Longer training lifts every arm: the specialists reach \BFrankaSpec\% on Franka and \BAlohaSpec\% on ALOHA, against \TFrankaSpec\% and \TAlohaSpec\% for the same three seeds at 20k. The effect of sharing the VLM shrinks rather than grows. On Franka it is \BFrankaMean{} points (95\% CI [\BFrankaLow, \BFrankaHigh]), down from \TFrankaMean{} for the same seeds at 20k, so the Franka gain in the main result looks like faster learning, not a lasting benefit. On ALOHA it is \BAlohaMean{} points ([\BAlohaLow, \BAlohaHigh]), against \TAlohaMean{} at 20k; ALOHA is again the body that loses, as H1-dir predicts, and the one-sided lower bound (\BAlohaLB) stays inside the 5-point margin, although three pairs give a wide interval. The gradients stay orthogonal ($\hat\rho = \BRhoMean$, CI [\BRhoLow, \BRhoHigh]), and ALOHA's share of the VLM gradient is \BShareAloha. Nothing here suggests that interference appears with longer training.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Exploratory block at 30k steps (33k with cool-down), three seed pairs, same evaluation as Table~\ref{tab:main}. Not pre-registered; descriptive.}
+\label{tab:budget}
+\begin{tabular}{l rrr rrr}
+\toprule
+& \multicolumn{3}{c}{Franka} & \multicolumn{3}{c}{ALOHA} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Seed & $S_F$ & U-sep & $\Delta$ & $S_A$ & U-sep & $\Delta$ \\
+\midrule
+\inputrows generated/table_budget.tex 
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Discussion}
 
@@ -273,7 +289,7 @@ Task & Specialist & U-sep & $\Delta$ \\
 \item 12 December 2026, 18:30 AEDT (commit \texttt{c2168c0}): recipe amendment after a first pilot underfit its own demonstrations (camera near plane, normalization, input-projection scale, 3-second plans, cool-down), applied to every condition before any matrix run.
 \item 13 December 2026, 02:14 AEDT (commit \texttt{e3d6b84}): plan committed from the pilot ($N=20$k, horizon-limited, 10 Euler steps, $e^*=$ ALOHA, seeds 0--4).
 \item 13 December 2026, 03:37 AEDT: first matrix run starts. 14 December 2026, 19:53 AEDT: analysis complete.
-\item 14 December 2026, 21:20 AEDT: exploratory 30k block started, after the main result.
+\item 14 December 2026, 21:20 AEDT: exploratory 30k block started, after the main result; finished 16 December, 06:51 AEDT.
 \end{itemize}
 
 \section{Statistical details}
