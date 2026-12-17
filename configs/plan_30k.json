@@ -1,0 +1,19 @@
+{
+ "steps": 30000,
+ "euler_steps": 10,
+ "e_star": "aloha",
+ "horizon_limited": true,
+ "exploratory": false,
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "extra_seeds": [],
+ "warmup_steps": 1500,
+ "cooldown_frac": 0.1,
+ "ef_ramp_steps": 500,
+ "batch_per_embodiment": 32,
+ "diag_every": 200,
+ "episodes_per_task": 30
+}
