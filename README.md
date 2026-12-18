@@ -13,7 +13,7 @@ Many vision-language-action (VLA) models attach a flow-matching action expert to
 - **Coupled:** the action loss also trains the VLM.
 - **Gradient-blocked:** the action loss does not reach the VLM. Some widely used models block these gradients, citing "presumably gradient interference".
 
-Earlier work found that coupling helps a single robot. Nobody had measured what happens when **two very different robots** send gradients into the same VLM. This repository measures exactly that and nothing else.
+Earlier work found that coupling helps a single robot. Prior work has not directly isolated what happens when **two very different robots** send gradients into the same VLM. This repository measures exactly that and nothing else.
 
 **Result.** With SmolVLM2-500M, a single-arm Franka (LIBERO) and a bimanual ALOHA (RoboTwin 2.0), sharing a coupled VLM does not produce measurable interference above our 5-point non-inferiority margin:
 
@@ -59,7 +59,7 @@ computed per seed and then tested across seeds.
 
 <p align="center"><img src="docs/figures/h4.png" width="760" alt="Left: debiased Franka-vs-ALOHA gradient cosine per VLM layer, near zero everywhere. Right: within-robot gradient cosines stay positive over training while the cross-robot cosine stays at zero."></p>
 
-- **Gradient alignment.** Mean debiased cross-robot cosine ρ̂ = +0.003, 95% CI [−0.011, +0.016], *p* = 0.68. Two mini-batches from the *same* robot stay aligned (Franka 0.07, ALOHA 0.17); Franka against ALOHA sits at 0.000.
+- **Gradient alignment.** Mean debiased cross-robot cosine ρ̂ = +0.003, 95% CI [−0.011, +0.016], one-sided *p* = 0.68. Two mini-batches from the *same* robot stay aligned (Franka 0.07, ALOHA 0.17); Franka against ALOHA sits at 0.000.
 - **Open-loop action error.** It does not change when the VLM is shared (paired differences under 0.001 in normalized units, *p* > 0.4).
 - **Gradient share.** ALOHA contributes about 31% of the VLM gradient norm in U-sep.
 
@@ -72,7 +72,7 @@ The matrix was capped at a pre-specified step budget while success was still ris
 | Franka | 59.3% | 59.2% | −0.1 [−1.4, +1.2] | +3.3 |
 | ALOHA | 21.8% | 21.0% | −0.8 [−4.2, +2.6] | −1.3 |
 
-With longer training both effects shrink toward zero, so the 20k Franka gain looks like faster learning rather than a lasting benefit. The gradients stay near-orthogonal (ρ̂ = +0.004).
+With longer training both effects shrink toward zero, so the 20k Franka gain is consistent with faster early learning or sampling noise (Holm *p* = 0.073) rather than a lasting benefit. The gradients stay near-orthogonal (ρ̂ = +0.004).
 
 ### Limitations
 
@@ -89,7 +89,7 @@ Decisions were committed to version control before the data they govern existed 
 | When | What | Commit |
 | :-- | :-- | :-- |
 | 9–11 Dec 2026 | Spec: hypotheses, tests, margin, seed count, task selection, evaluation budget, chance-task exclusion, second-look rule | `0798d55`, `cf2110f`, `583f82d`, `6732d5d`, `0200bd7` |
-| 12 Dec, 18:30 | Recipe amendment after first pilot underfit (13/330 ALOHA), before final pilot and matrix | `0d57c18` |
+| 12 Dec, 18:09 (amended 18:30) | Recipe amendment after first pilot underfit (13/330 ALOHA), before final pilot and matrix | `0d57c18` |
 | 13 Dec, 02:14 | Final pilot decisions committed: N = 20k, predicted loser e* = ALOHA ([`configs/plan.json`](configs/plan.json)) | `36979cc` |
 | 13 Dec, 03:37 | First matrix run starts | |
 | 14 Dec, 19:53 | Matrix finishes (about 40 h on one DGX Spark) | |
@@ -104,7 +104,7 @@ All runs used a single **NVIDIA DGX Spark** (GB10, aarch64, CUDA 13.0, 128 GB un
 ### 1. Environments
 
 ```bash
-uv sync                    # main env: Python 3.12, torch 2.14.1 (cu130), lerobot 0.7.0
+uv sync                    # main env: Python 3.12, torch 2.14.1 (cu130), lerobot 0.7.0 (non-CUDA hosts: see §4)
 ```
 
 The RoboTwin simulator runs in a second environment (`envs/robotwin`, Python 3.11). It needs a patched MPlib and cuRobo build. The full recipe, with pinned commits, is in [`third_party/README.md`](third_party/README.md). Source `tools/robotwin_env.sh` before using it.
@@ -116,10 +116,11 @@ The RoboTwin simulator runs in a second environment (`envs/robotwin`, Python 3.1
 | Franka | HF `HuggingFaceVLA/libero` | `data/libero_hfvla` |
 | ALOHA | HF `TianxingChen/RoboTwin2.0`, `aloha-agilex_clean_50` for the 16 pre-specified tasks | `data/robotwin/extracted` |
 
-The vision encoder is frozen, so its features are computed once:
+The vision encoder is frozen, so its features are computed once (and the held-out ALOHA episodes are re-rendered once for the render-gap check):
 
 ```bash
 .venv/bin/python tools/build_feature_cache.py franka aloha
+.venv/bin/python tools/build_spark_heldout_cache.py   # needs envs/robotwin
 ```
 
 ### 3. Check, pilot, matrix, analysis
@@ -155,7 +156,7 @@ uv run --no-project --with matplotlib --with scipy --with numpy paper/figures.py
 cd paper && tectonic -X compile main.tex
 ```
 
-`paper/data/results.json` is committed. Without a DGX Spark (on any CPU machine, with no GPU, CUDA or runs needed), you can rebuild all figures, LaTeX macros/tables and the PDF using only the last two commands above, and run the fast unit/property test suite (`pytest -m "not slow"`). Full training and closed-loop evaluation require a CUDA GPU, ~230 GB of storage, and the simulator environments in [`third_party/README.md`](third_party/README.md).
+`paper/data/results.json` is committed. Without a DGX Spark (on any CPU machine, with no GPU, CUDA or runs needed), you can rebuild all figures, LaTeX macros/tables and the PDF using only the last two commands above. The fast unit/property test suite (`pytest -m "not slow"`) also runs on CPU without datasets or simulators (on macOS or non-CUDA hosts, install CPU PyTorch instead of the `pytorch-cu130` index pinned in `pyproject.toml`). Full training and closed-loop evaluation require a CUDA GPU, ~230 GB of storage, and the simulator environments in [`third_party/README.md`](third_party/README.md).
 
 ## Evaluation harness
 
@@ -190,13 +191,13 @@ tests/         unit and property tests (the fast ones run in preflight)
 patches/       aarch64 build patch for MPlib
 ```
 
-`data/`, `runs/`, `evals/`, `envs/` and `third_party/` are not tracked.
+`data/`, `runs/`, `evals/`, and the downloaded/built contents of `envs/` and `third_party/` are not tracked.
 
 ## Citation
 
 ```bibtex
 @misc{jhawar2026twobodies,
-  title  = {Do Two Bodies Fight Inside One Brain? A Pre-Specified Test of
+  title  = {Do Two Bodies Fight Inside One Brain? A Pre-Specified, Commit-Locked Test of
             Cross-Embodiment Interference from Coupled {VLA} Training},
   author = {Jhawar, Achal},
   year   = {2026},
