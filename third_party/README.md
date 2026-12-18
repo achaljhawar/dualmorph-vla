@@ -3,11 +3,11 @@
 Reproduces the Day-0 setup on the DGX Spark (aarch64, GB10 sm_121, CUDA 13.0, driver 580).
 Exact versions of the RoboTwin env: `envs/robotwin.lock.txt`. Findings: `reports/day0.md`.
 
-| Source | Pin | Our changes |
-| :-- | :-- | :-- |
-| RoboTwin-Platform/RoboTwin | `1170211` | none to tracked files; assets downloaded + `scripts/update_embodiment_config_path.py` |
-| NVlabs/curobo (at `RoboTwin/envs/curobo`) | `d64c4b0` (v0.7.8) | `patches/curobo-helper-lerp.patch` (`lerp` clashes with `std::lerp` under CUDA 13) |
-| haosulab/MPlib | `86376ca` (v0.2.1) | `patches/mplib-v0.2.1-aarch64.patch` (from `patches/patch_mplib.py` + hand edits) |
+| Source | Pin | License | Our changes |
+| :-- | :-- | :-- | :-- |
+| RoboTwin-Platform/RoboTwin | `1170211` | MIT | none to tracked files; assets downloaded + `scripts/update_embodiment_config_path.py` |
+| NVlabs/curobo (at `RoboTwin/envs/curobo`) | `d64c4b0` (v0.7.8) | NVIDIA Non-Commercial (research/eval only) | rename `lerp` → `helper_lerp` via `sed` below (`lerp` clashes with `std::lerp` under CUDA 13) |
+| haosulab/MPlib | `86376ca` (v0.2.1) | MIT | `patches/mplib-v0.2.1-aarch64.patch` (from `patches/patch_mplib.py` + hand edits) |
 
 ## RoboTwin env (`envs/robotwin`, Python 3.11, numpy 1.26 ABI)
 
@@ -17,7 +17,11 @@ Exact versions of the RoboTwin env: `envs/robotwin.lock.txt`. Findings: `reports
    with `dev/build_wheels.sh` (manylinux2014_aarch64 base, CMake policy 3.5, Boost from
    archives.boost.io, clang/mkdoc step removed since the docstrings are committed, `libclang` build
    dependency removed, `--network host -w /MPlib`). Install the resulting cp311 aarch64 wheel.
-3. **cuRobo**: apply `patches/curobo-helper-lerp.patch`, then
+3. **cuRobo** *(NVIDIA Non-Commercial License — research/evaluation use only)*: rename the four `lerp(` overloads in `src/curobo/curobolib/cpp/helper_math.h` so they do not clash with `std::lerp` under CUDA 13:
+   ```bash
+   sed -i 's/ lerp(/ helper_lerp(/g' third_party/RoboTwin/envs/curobo/src/curobo/curobolib/cpp/helper_math.h
+   ```
+   Then build:
    `CUDA_HOME=/usr/local/cuda TORCH_CUDA_ARCH_LIST="12.0+PTX" uv pip install --no-build-isolation -e third_party/RoboTwin/envs/curobo`
    (needs `scikit-build-core` for xatlas). Its core tests pass on GB10 (29/29).
 4. Post-install edits inside site-packages:
