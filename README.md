@@ -60,7 +60,7 @@ computed per seed and then tested across seeds.
 <p align="center"><img src="docs/figures/h4.png" width="760" alt="Left: debiased Franka-vs-ALOHA gradient cosine per VLM layer, near zero everywhere. Right: within-robot gradient cosines stay positive over training while the cross-robot cosine stays at zero."></p>
 
 - **Gradient alignment.** Mean debiased cross-robot cosine ρ̂ = +0.003, 95% CI [−0.011, +0.016], *p* = 0.68. Two mini-batches from the *same* robot stay aligned (Franka 0.07, ALOHA 0.17); Franka against ALOHA sits at 0.000.
-- **Open-loop action error.** It does not change when the VLM is shared (paired differences of at most 0.0006, *p* > 0.4).
+- **Open-loop action error.** It does not change when the VLM is shared (paired differences under 0.001 in normalized units, *p* > 0.4).
 - **Gradient share.** ALOHA contributes about 31% of the VLM gradient norm in U-sep.
 
 ### Exploratory block: 3 seed pairs, 30k steps (+3k cool-down)
@@ -79,7 +79,7 @@ With longer training both effects shrink toward zero, so the 20k Franka gain loo
 - **Scale & domain separation.** One VLM size (500M) and one pair of robots with disjoint scenes, cameras and instructions, a frozen vision encoder and no vision-language co-training.
 - **Horizon-limited.** The confirmatory result is at 20k steps.
 - **Low ALOHA success.** About 18% at 20k steps (22% at 30k), so a 5-point margin is ~28% relative to ALOHA's baseline (the −2.4 lower bound is ~14% relative), and a floor effect could hide interference that only appears at higher performance.
-- **No frozen-VLM control.** The frozen-VLM (`FZ`) and shared-expert (`U-shared`) blocks were dropped by the budget rule (`N > 15k`), so single-robot coupling gain over `FZ` at `lr_vlm = 1e-5` is assumed from prior work rather than re-measured here. VLM capability retention was also not measured.
+- **No frozen-VLM control.** The frozen-VLM (`FZ`) and shared-expert (`U-shared`) blocks were dropped by the budget rule (`N > 15k`), so single-robot coupling gain over `FZ` at `lr_vlm = 1e-5` is assumed from prior work rather than re-measured here. VLM capability retention (POPE/GQA) and perturbed LIBERO (`LIBERO-Plus/PRO`) were also not measured.
 - **Simulation only.**
 
 ## Commit-locked protocol trail
@@ -88,7 +88,7 @@ Decisions were committed to version control before the data they govern existed 
 
 | When | What | Commit |
 | :-- | :-- | :-- |
-| 9–11 Dec 2026 | Spec: hypotheses, tests, margin, seed count, task selection, evaluation budget, chance-task exclusion, second-look rule | `583f82d`, `6732d5d`, `0200bd7` |
+| 9–11 Dec 2026 | Spec: hypotheses, tests, margin, seed count, task selection, evaluation budget, chance-task exclusion, second-look rule | `0798d55`, `cf2110f`, `583f82d`, `6732d5d`, `0200bd7` |
 | 12 Dec, 18:30 | Recipe amendment after first pilot underfit (13/330 ALOHA), before final pilot and matrix | `0d57c18` |
 | 13 Dec, 02:14 | Final pilot decisions committed: N = 20k, predicted loser e* = ALOHA ([`configs/plan.json`](configs/plan.json)) | `36979cc` |
 | 13 Dec, 03:37 | First matrix run starts | |
@@ -114,7 +114,7 @@ The RoboTwin simulator runs in a second environment (`envs/robotwin`, Python 3.1
 | Robot | Source | Location |
 | :-- | :-- | :-- |
 | Franka | HF `HuggingFaceVLA/libero` | `data/libero_hfvla` |
-| ALOHA | HF `TianxingChen/RoboTwin2.0`, `aloha-agilex_clean_50` for the 16 pre-registered tasks | `data/robotwin/extracted` |
+| ALOHA | HF `TianxingChen/RoboTwin2.0`, `aloha-agilex_clean_50` for the 16 pre-specified tasks | `data/robotwin/extracted` |
 
 The vision encoder is frozen, so its features are computed once:
 
@@ -126,8 +126,8 @@ The vision encoder is frozen, so its features are computed once:
 
 ```bash
 tools/preflight.sh                       # ruff, pyright, semgrep, import-linter, fast tests, config dry-runs
-.venv/bin/python -m dualmorph.pilot      # 30k pilot -> configs/plan.json (commit it: that is the pre-registration)
-.venv/bin/python -m dualmorph.matrix     # every pre-registered run, train + evaluate; resumable
+.venv/bin/python -m dualmorph.pilot      # 30k pilot -> configs/plan.json (commit it to lock the plan)
+.venv/bin/python -m dualmorph.matrix     # every planned run, train + evaluate; resumable
 .venv/bin/python -m dualmorph.matrix --status
 .venv/bin/python -m dualmorph.analysis   # -> evals/report.json (H1, H1-dir, H4)
 ```
@@ -155,7 +155,7 @@ uv run --no-project --with matplotlib --with scipy --with numpy paper/figures.py
 cd paper && tectonic -X compile main.tex
 ```
 
-`paper/data/results.json` is committed. To rebuild the figures and the PDF on any CPU machine (no GPU, CUDA or runs needed), you need only the last two commands.
+`paper/data/results.json` is committed. Without a DGX Spark (on any CPU machine, with no GPU, CUDA or runs needed), you can rebuild all figures, LaTeX macros/tables and the PDF using only the last two commands above, and run the fast unit/property test suite (`pytest -m "not slow"`). Full training and closed-loop evaluation require a CUDA GPU, ~230 GB of storage, and the simulator environments in [`third_party/README.md`](third_party/README.md).
 
 ## Evaluation harness
 

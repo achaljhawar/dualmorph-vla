@@ -36,6 +36,22 @@ def counts(tasks: dict[str, list[bool]]) -> dict[str, list[int]]:
     return {t: [int(sum(x)), len(x)] for t, x in main_tasks(tasks).items()}
 
 
+def vlm_clip_frac(log: list[dict[str, Any]]) -> float:
+    """Step-weighted fraction of training steps where the VLM gradient norm exceeded clip_norm."""
+    rows = [x for x in log if "clip_frac_vlm" in x]
+    if not rows:
+        return 0.0
+    total_steps = 0
+    clipped_steps = 0.0
+    prev_step = -1
+    for r in rows:
+        w = r["step"] - prev_step
+        clipped_steps += r["clip_frac_vlm"] * w
+        total_steps += w
+        prev_step = r["step"]
+    return float(clipped_steps / total_steps)
+
+
 def curves(log: list[dict[str, Any]], arm: str) -> dict[str, list[float]]:
     rows = [x for x in log if "loss" in x]
     out: dict[str, list[float]] = {"step": [x["step"] for x in rows]}
@@ -78,13 +94,15 @@ def block(plan: Plan, root: Path, with_h4_extras: bool = True) -> dict[str, Any]
             name = plan.name("coupled", arm, k)
             d = r.eval_dir(name)
             success = json.loads((d / "success.json").read_text())
+            log = r.log("coupled", arm, k)
             runs[name] = {
                 "arm": arm,
                 "seed": k,
                 "success": {e: success_rate(t) for e, t in success.items()},
                 "tasks": {e: counts(t) for e, t in success.items()},
                 "open_loop": json.loads((d / "open_loop.json").read_text()),
-                "curves": curves(r.log("coupled", arm, k), arm),
+                "vlm_clip_frac": vlm_clip_frac(log),
+                "curves": curves(log, arm),
             }
     out: dict[str, Any] = {"plan": plan.model_dump(mode="json"), "runs": runs, "h1": h1(r)}
     out["h4"] = h4(r)
